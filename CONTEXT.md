@@ -1,590 +1,390 @@
-# Context de continuïtat del projecte
-
-Actualitzat el **17 de novembre de 2026**, zona Europe/Madrid. Document per
-reprendre el treball sense reconstruir la conversa. Els estats de jobs i les
-xifres de la BD són una fotografia d'aquesta data: consultar-los de nou.
-
-## Lectura inicial i objectiu
-
-1. Llegir aquest document i les instruccions locals que siguin aplicables.
-2. Consultar `git status --short`, els jobs i la BD en mode només lectura.
-3. Llegir `main.py` per entendre el pipeline, i després els fitxers de l'àrea
-   concreta que cal modificar. No cal tornar a llegir tots els submòduls.
-
-L'objectiu immediat és **tancar la validació del càlcul i obtenir els resultats
-de l'IEEE 118**. El paper es prepara mentrestant com a esborrany. L'usuari ha
-decidit **unificar power systems i HPC en un sol paper**, després de considerar
-dos articles. La contribució haurà de combinar resultats científics interpretables
-amb evidència de rendiment; executar contingències independents amb PyCOMPSs no
-és, per si mateix, una novetat demostrada.
-
-## Decisions de l'usuari que s'han de respectar
-
-- Conversa i explicacions en català; avançar sense demanar confirmacions rutinàries.
-- **La xarxa només es modifica desactivant els elements de la contingència.**
-  No canviar slack, setpoints, redispatch, OPF, connexions ni afegir components
-  artificials per aconseguir convergència o passar el filtre EMT.
-- **Una no-convergència observada del power flow és una situació perillosa**
-  i es classifica com a `failure`. És el criteri adoptat, no una prova matemàtica
-  d'inexistència de solució. Una excepció sense resultat real del PF és `unknown`.
-- Qualsevol prova enviada per l'assistent: **`gp_debug`, un node i un cas petit**,
-  amb temps adequat fins a 120 minuts. Provar abans de reservar molts nodes.
-  Els experiments multinode es preparen per a la cua general; l'usuari està
-  enviant personalment el job gran actual. No cancel·lar-lo ni substituir-lo.
-- Pot comunicar incidències als desenvolupadors de VeraGrid. Preparar evidència
-  quan calgui; no enviar missatges externs sense instrucció explícita.
-- **No tocar el format del paper**: classe IEEEtran, preàmbul, fonts, marges,
-  autors i maquetació. Es poden canviar contingut i apartats. No inventar resultats.
-- No ha demanat noves funcionalitats de traçabilitat ni auditories opcionals.
-  Prioritzar validació, resultats i experiments necessaris.
-- No fer push automàtic: els dos pushes anteriors es van fer a petició explícita.
-
-## Repositori i estat de Git
-
-Arrel: `/gpfs/home/bsc/bsc453248/git/probabilistic_contingencies`.
-Remote: `git@github.com:CITCEA-UPC/probabilistic_contingencies.git`, branca `main`.
-
-Últims commits vistos:
-
-- `9c848d4` — Preserve contingency settings and classify PF nonconvergence as risk.
-- `202786c` — refactor.
-- `751fa32` — remove walclock.
-
-Els dos primers ja es van pujar. A l'última consulta hi ha canvis **sense commit**:
-
-- `main.py`, `pycompss_mn.sh`, `tests/test_pipeline.py`.
-- `paper/main.tex` (nou esborrany conjunt).
-- Nous: `contingencies/catalogue.py`, `tests/test_catalogue.py`,
-  `tests/test_base_case_validation.py` i `validation/`.
-- Aquest mateix `CONTEXT.md` s'afegeix ara.
-
-Comprovar l'estat real; no descartar canvis existents ni assumir que tot està pujat.
-
-## Mapa del codi
-
-| Fitxer o carpeta | Funció |
-| --- | --- |
-| `main.py` | Preprocess, selecció de casos, tasques PyCOMPSs, persistència i informes |
-| `config.py` | Xarxa i BD per defecte; injecta el submòdul VeraGrid a `sys.path` |
-| `contingencies/catalogue.py` | Singles i combinacions dobles úniques |
-| `contingencies/contingency.py` | Càlcul d'una contingència; sense accés SQLite |
-| `contingencies/storage.py` | Lectura i transaccions SQLite exclusivament al mestre |
-| `contingencies/result_diagnostics.py` | Classificació compartida i tolerància modal |
-| `risk_analysis.py` | Resums, cobertura, límits de risc, CSV/JSON i gràfics |
-| `modal_analysis.py` | Inspecció explícita d'un cas; no és una etapa automàtica |
-| `local_exec.sh` | Mateix pipeline en sèrie, sense Slurm ni runtime COMPSs |
-| `pycompss_mn.sh` | Entorn i enviament a MareNostrum |
-| `validation/` | Referència escalar i refinament numèric del cas base |
-| `tests/` | Tests de pipeline, emmagatzematge, política, risc, catàleg i validació |
-| `docs/teoria.md` | Teoria i criteris; pot requerir actualització amb els últims experiments |
-| `docs/buses_aislados_emt.md` | Diagnòstic de terminals, slack i filtre EMT |
-| `docs/bsc.md` | Comandes BSC; algunes recomanacions antigues són massa categòriques |
-| `outputs/` | BD, logs, informes i validacions; majoritàriament ignorat per Git |
-| `paper/main.tex` | Manuscrit principal i bibliografia inline |
-| `legacy/` | Scripts antics preservats; no són el pipeline vigent |
-
-Submòduls: `VeraGrid_TenSyGrid/` i `stability_analysis/`. No s'han modificat
-per esquivar les limitacions de la xarxa o dels models.
-
-## Com funciona el pipeline
-
-- `--preprocess`: només genera el catàleg. Sense flags: preprocess + pendents.
-- **Atenció:** `config.CLEAR_DB_ON_START=True`; preprocess i execució sense flags
-  poden esborrar i regenerar la BD seleccionada.
-- `--ids 1,2`, `--all` o `--pending`: utilitzen la BD existent, sense regenerar.
-  `--ids` i `--all` poden recalcular resultats ja existents.
-- `--db` selecciona la BD. Al BSC passar una ruta absoluta expandida al login.
-- Els workers reben definicions i retornen resultats; **no llegeixen ni escriuen SQLite**.
-- El mestre envia totes les tasques i espera/desa lots en ordre d'enviament.
-  Un cas lent pot retardar el desament del seu lot.
-- `--batch-size 256` = resultats per transacció; **no limita concurrència**.
-- Els lots confirmats sobreviuen a una interrupció; `--pending` reprèn el que falta.
-  Això no equival a recuperació transparent de tasques en curs.
-- Després es generen informes de **tota la BD**, també amb `--ids` o sense pendents.
-  `--skip-risk` els omet; `--risk-out` canvia el destí.
-- Una tasca engloba tot el càlcul d'una contingència. **No hi ha encara un DAG
-  amb tasques separades de topologia, PF i modal.** És una possible extensió
-  experimental, no una característica que puguem anunciar com a implementada.
-
-`config.py` continua apuntant al **9 busos**. Això no afecta el job del 118:
-les definicions de la seva BD contenen el camí del 118. No regenerar aquella
-BD amb la configuració del 9.
-
-## BSC: instruccions d'Eduardo i configuració vigent
-
-- COMPSs: `COMPSs/3.4.post2609`; consultar versions amb `module spider COMPSs`.
-- Python: mòdul `3.12.1`; ordre entorn Python → COMPSs → `.venv`.
-- `gp_debug`: un node per a les nostres proves, màxim 120 minuts.
-- `gp_bsccs`: màxim de temps consultat 2880 minuts (48 h).
-- **No utilitzar `--wall_clock_limit`.**
-- `--worker_working_dir=local_disk` i `--master_working_dir=local_disk`.
-  La BD i els informes persistents continuen al disc compartit.
-- Tracing: `TRACING="--tracing"` o `TRACING="-t"`. Comparar execucions amb i
-  sense tracing si es vol quantificar el sobrecost; encara no hi ha aquesta mesura.
-- El launcher actual ja compleix aquests punts.
-- Valors actuals: `CPUS_PER_NODE=112`, `WORKER_IN_MASTER_CPUS=112`.
-  El `sacct` pot comptabilitzar 224 CPU per node amb reserva exclusiva; no
-  deduir la topologia física d'aquesta diferència.
-- `COMPUTING_UNITS` reserva recursos per tasca; no demostra ús eficient d'aquells
-  cores. L'òptim **no està mesurat**. No repetir com a fet la nota antiga de
-  `docs/bsc.md` que afirma que 1 és sempre el més eficient.
-- `NATIVE_THREADS=1` per defecte fixa OMP/MKL/OpenBLAS/NumExpr per evitar
-  sobreassignació de fils. És una precaució nostra, no un requisit del compte
-  ni una millora de rendiment demostrada.
-- Límits consultats de `gp_bsccs`: 125 nodes / 28000 CPU per job; són sostres,
-  no una recomanació de mida ni garantia de disponibilitat. Revalidar si cal.
-
-L'usuari ha enviat aquesta comanda:
-
-```bash
-QOS=gp_bsccs EXEC_TIME=2880 NUM_NODES=20 \
-CPUS_PER_NODE=112 WORKER_IN_MASTER_CPUS=112 \
-COMPUTING_UNITS=8 \
-./pycompss_mn.sh \
-  --db "$PWD/outputs/databases/results_IEEE118busNREL.db" \
-  --pending --batch-size 256
-```
-
-Job **49160098**: a l'última consulta estava **PENDING**, no executant encara.
-La BD tenia les 28.680 files en `pending`. Reconsultar:
-
-```bash
-squeue -u "$USER"
-scontrol show job 49160098
-sacct -j 49160098 --format=JobID,State,Elapsed,AllocCPUS,NodeList,ExitCode
-```
-
-No declarar aquest job un experiment d'escalabilitat: és una única configuració.
-
-## Criteris científics del codi actual
-
-- Només es desactiven línies, generadors o transformadors de dos debanats.
-- Es registra el nombre d'illes i el PF balancejat abans del retorn pel filtre EMT.
-- `isolated_buses` és un nom històric: significa que un bus no compleix el
-  mínim de connexions que exigeix el constructor EMT. **No equival a aïllament
-  elèctric real**, que es registra separadament amb `n_islands`.
-- PF balancejat o trifàsic observat no convergit → `failure`.
-- Més d'una illa → `failure`, independentment d'altres errors.
-- Excepció, filtre EMT sense altra fallada acreditada, modes absents o invàlids
-  → `unknown`; els falsos per defecte d'una excepció no acrediten no-convergència.
-- Modes finits, salut EMT correcta i màxim real ≤ `1e-6` → `stable` del pipeline.
-  Màxim real > `1e-6` → `failure/modal_instability`.
-- Es demanen 12 modes amb el camí ARPACK estàndard. No dir Hybrid/Block Arnoldi
-  ni afirmar que es certifica tot l'espectre o l'estabilitat transitòria.
-- No s'aplica OPF ni es comproven límits tèrmics o de tensió com a criteris de risc.
-  `opf_needed=False`, `opf_converged=None` són camps llegats.
-- La salut EMT exigeix arrays d'inicialització i convergència no buits i correctes.
-- Configuració de producció: EMT `dt=1e-6`, durada `0.02 s`, tolerància `1e-6`;
-  Floquet període `0.02 s`, pas `T/600`, 12 modes, ARPACK tol `1e-8`, seed 42.
-  S'utilitzen models dinàmics genèrics: no presentar-los com un benchmark dinàmic
-  IEEE independentment validat. Reconsultar el codi abans de publicar detalls.
-
-## Catàleg i índex de risc
-
-- Nou catàleg: singles i parelles **no ordenades**, sense duplicats.
-- IEEE 118: 175 línies + 53 generadors + 11 transformadors = 239 elements;
-  239 N−1 + 28.441 N−2 = **28.680** casos, sense incloure el cas base.
-- La BD preparada té un índex únic sobre la definició. IDs 1–239 són singles,
-  dobles des de 240. Els IDs no són universals entre BD o catàlegs regenerats.
-- La BD antiga del 9 es conserva: 144 files històriques = 12 singles +
-  132 dobles ordenades; representen 78 contingències úniques.
-- `risk_analysis.py` tracta parelles úniques per defecte; el mode històric de
-  files ordenades existeix per compatibilitat.
-- Pesos il·lustratius: línies .05, transformadors .02, generadors .10.
-  No són dades empíriques d'actius ni freqüències anuals demostrades.
-- `R1_i=S_i`; `R2_i=sum_j p_j*S_ij`: vulnerabilitat ponderada condicional a
-  perdre `i`. **No són esdeveniments de fallada per any**.
-- Casos `unknown`: severitat 0/1 per construir límits inferior/superior.
-  No són intervals estadístics de confiança. Informar cobertura ponderada i
-  no ponderada; no fer rànquings definitius amb cobertura insuficient.
-
-## Resultats i bloquejos coneguts
-
-### IEEE 118
-
-Entrada: `stability_analysis/stability_analysis/data/raw/IEEE118busNREL.raw`.
-BD completa preparada: `outputs/databases/results_IEEE118busNREL.db`.
-
-El cas base convergeix en PF i té una illa. El bus **SARGENTS** només té la
-branca activa `71_73_1`, sense generador/càrrega/shunt actiu, i ja incompleix
-el filtre EMT. Treure elements no augmenta el seu nombre de connexions;
-per tant s'espera que aquesta limitació bloquegi la part modal del catàleg.
-No modificar la xarxa per forçar-ne l'acceptació.
-
-Prova petita job `49157888`: línia 0, PF convergit, una illa, estat
-`isolated_buses`, sense modes; ~2 s de càlcul. Artefactes a
-`outputs/validation/ieee118_initial/`.
-
-Pas pendent prioritari: preparar/aclarir la reproducció mínima del bloqueig
-amb VeraGrid. Distingir limitació del constructor, possible bug i problema
-matemàtic real; **no s'ha demostrat singularitat només amb el recompte**.
-
-### IEEE 9 i qüestió de slack
-
-BD històrica: `outputs/databases/results_IEEE_9_Bus.db`.
-Classificació única amb el criteri PF actual: 52 `failure`, 6 `stable`,
-20 `unknown` (cobertura 74,4%); reconsultar abans de citar.
-
-En una prova de desconnexió del generador del bus slack (cas històric 109),
-VeraGrid manté el bus slack i retorna PF convergit amb injecció neta sense
-generador actiu. És una qüestió de convenció/model a aclarir; l'usuari ha
-prohibit reassignar el slack. No donar aquell diagnòstic experimental com a
-correcció aplicada. Veure `docs/buses_aislados_emt.md`, especialment secció 8.
-
-## Validació numèrica ja feta
-
-Artefactes: `outputs/validation/ieee9_base_case/`.
-
-- `validation/linear_reference.py`: operador real de Floquet per `x'=a*x`,
-  `a=-2,+2`, passos 100/200/400/1200. Signe correcte i error decreixent.
-  La història inicial de derivada tangent és zero i produeix un biaix de
-  primer pas: convergència observada de primer ordre. **No afirmar ordre dos**
-  només perquè l'integrador sigui trapezoïdal. No s'ha canviat el motor.
-- `validation/base_case.py`: cas base sense contingència, sense canviar slack;
-  PF/PF3, salut EMT, residus dels eigenparells, tancament periòdic i comparació
-  amb espectre dens del **mateix operador discret** (147 estats).
-  Això verifica l'eigensolver, no independentment el model físic.
-- Hi ha aproximadament tres modes gairebé neutres en l'espectre dens.
-  No presentar el resultat com a estabilitat asimptòtica de tots els modes.
-
-| Passos/període | Períodes previs | Error tancament estats | Residual màxim | Distància màxima μ seleccionats-dens |
-| --- | --- | --- | --- | --- |
-| 600 | 1 | 6.59e-5 | 4.07e-12 | 5.71e-8 |
-| 1200 | 1 | 3.31e-5 | 5.73e-12 | 7.74e-9 |
-| 1200 | 10 | 4.49e-7 | 2.86e-9 | 5.82e-7 |
-
-JSON corresponents: `refinement/results/steps_600_settle_1.json`,
-`refinement/results/steps_1200_settle_1.json`,
-`settled/results/steps_1200_settle_10.json` sota aquella carpeta.
-Les mateixes carpetes tenen trajectòries `.npz`.
-
-Jobs de validació completats: `49158202` (base), `49158820` (refinament),
-`49158947` (10 períodes), tots petits a debug. Un intent `49158738` va fallar
-per arguments de camí amb espais; es va resoldre amb un symlink de nom sense
-espais, sense alterar el fitxer de xarxa.
-
-**El pipeline de producció continua amb un període; no s'ha canviat a 10.**
-Queda pendent consolidar aquestes troballes a teoria/manuscrit i decidir si
-cal millorar la preparació de l'òrbita amb una comprovació quantitativa.
-
-Tests: l'última execució prèvia dels tests va passar 54 proves; això no vol dir
-que s'hagin tornat a executar després de qualsevol canvi futur. Comanda:
-
-```bash
-python -m unittest discover -s tests
-```
-
-Les proves numèriques del motor necessiten l'entorn de dependències. No
-confondre tests unitaris amb validació física o experiments d'escalabilitat.
-
-## Paper: enfocament i estat
-
-`paper/main.tex` s'ha reorientat com a **esborrany provisional**, amb títol
-“Task-Based Contingency Assessment of Power Networks: Numerical Coverage and
-Parallel Performance”. S'han preservat exactament preàmbul, autors i capçalera.
-
-Estructura actual: introducció; semàntica científica; tasques i persistència;
-disseny experimental; resultats pendents; limitacions; conclusions pendents.
-Les figures/rànquings i conclusions anteriors no són evidència vàlida del
-workflow revisat i no s'utilitzen al nou cos. Els fitxers originals de figures
-continuen al repositori i el text anterior és recuperable amb Git.
-
-S'han retirat afirmacions no sustentades sobre OPF, ~57.000 casos únics,
-freqüències anuals de fallada, cascades, escalat quasi lineal i temps operatiu
-inferior a 15 minuts. No recuperar-les sense evidència nova.
-
-Antecedent verificat i afegit a bibliografia: Chen et al., eGrid 2018,
-“A High Performance Computational Framework for Dynamic Security Assessment
-under Uncertainty”, DOI `10.1109/eGRID.2018.8598684`.
-Font primària: https://www.pnnl.gov/publications/high-performance-computational-framework-dynamic-security-assessment-under-uncertainty
-El manuscrit ja cita Konstantelos et al., IEEE TSG 2017, plataforma DSA paral·lela.
-No s'ha completat una revisió exhaustiva de novetat.
-
-Comprovacions fetes: preàmbul/autors/capçalera sense canvis, cites amb claus
-existents, entorns LaTeX equilibrats i `git diff --check` correcte.
-Compilació resolta el 17 de novembre de 2026: el mòdul `texlive/20260813`
-proporciona `latexmk`, els motors i les fonts Times. S'han instal·lat amb
-`tlmgr --usermode --usertree "$HOME/texmf"` els paquets `sttools`, `xurl`,
-`orcidlink`, `svg`, `trimspaces` i les dependències. Cal exportar
-`TEXMFHOME="$HOME/texmf"`: el valor per defecte del TeX Live compartit apunta
-a la instal·lació compartida. `.vscode/latexmk.sh` configura PATH i TEXMFHOME;
-`.vscode/settings.json` el fa servir per compilar amb LaTeX Workshop.
-Verificat amb `/bin/bash ../.vscode/latexmk.sh -g -pdf -synctex=1
--interaction=nonstopmode -halt-on-error -file-line-error main.tex` des de
-`paper/`: generat `paper/main.pdf`, 4 pàgines, sense errors de compilació;
-només avisos Underfull hbox. No s'ha canviat el manuscrit ni la plantilla.
-
-## Següents passos acordats
-
-1. Aclarir el bloqueig EMT del 118 amb una reproducció mínima, sense tocar la xarxa.
-2. Consolidar la validació del 9: què s'ha verificat i quines limitacions queden.
-3. Quan el job 118 acabi, revisar fallades, desconeguts i cobertura per etapa.
-4. Preparar experiments HPC amb un conjunt fix i comparable: començar petit,
-   després comparar 1/2/4 nodes a la cua general si hi ha prou feina.
-5. Mesurar temps total, distribució de costos, throughput, persistència,
-   node-hores i eficiència; separar espera de Slurm i execució.
-6. Necessitem un workload que arribi realment a EMT/modal. Si el 118 continua
-   bloquejat, seleccionar un altre cas dinàmic documentat, no reparar-lo d'amagat.
-7. Només després valorar separar etapes en tasques i comparar-ho amb la base
-   actual. Augmentar N−k no resol una incompatibilitat EMT ni prova escalabilitat.
-
-## Comandes útils per reprendre sense recalcular accidentalment
-
-```bash
-git status --short
-squeue -u "$USER"
-
-# Inspecció local d'un cas existent; preferir una còpia de BD per no sobreescriure resultats.
-./local_exec.sh --debug --db /ruta/absoluta/copia.db --ids 13 --skip-risk
-
-# Prova petita BSC, només quan calgui i sobre una BD de prova.
-QOS=gp_debug EXEC_TIME=120 NUM_NODES=1 COMPUTING_UNITS=8 \
-./pycompss_mn.sh --db /ruta/absoluta/prova.db --ids 13 --skip-risk
-```
-
-Comprovar què representa l'ID a la BD escollida abans de calcular-lo. Les BD
-originals i la BD del job actiu no són espais de proves.
-
-En aquesta sessió, les eines de shell amb sandbox van fallar repetidament amb
-`bwrap`/namespaces; s'han utilitzat execucions escalades autoritzades per llegir
-i modificar el repositori. És una limitació de l'entorn, no un motiu per canviar
-el projecte. Si reapareix, comprovar el missatge i utilitzar el mecanisme d'aprovació.
-
-## Manteniment d'aquest document
-
-Actualitzar-lo després de decisions importants, canvis de criteris, nous resultats
-validats o commits/pushes. Separar sempre **implementat**, **mesurat**, **pendent**
-i **hipòtesi**. No interpretar aquesta fotografia com una autorització per enviar
-jobs grans, modificar la xarxa o publicar contingut externament.
-
-
-## Actualització: diagnòstic EMT del 118 (17/11/2026)
-
-L'usuari prioritza consolidar la part modal i ha dit que cancel·larà el job
-complet. Comprovar `49160098` abans de reprendre: no assumir que continua pendent.
-S'ha afegit `validation/emt_topology.py`, diagnòstic del cas base sense canvis
-de xarxa ni relaxació del motor. Prova `49161241`, gp_debug, un node,
-15 minuts: completada, uns 14 s de càlcul.
-
-Resultats: PF i PF3 convergits, una illa de 118 busos, slack MUSKNGUM intacte.
-El validador original rebutja només les fases A/B/C de SARGENTS, amb una
-única branca 71_73_1. Aquesta branca té B=.01178 i matriu C terminal diagonal
-positiva de rang 3, diagonal 1.874845229622527e-05 (contracte pu EMT, no F SI).
-El model PI inclou q=C*v i corrents capacitius: una branca no implica per
-si sola tensió indeterminada. Possible criteri excessivament restrictiu del
-validador, amb reproducció concreta. **No s'ha compilat ni integrat el DAE
-complet, i no s'ha demostrat que funcioni sense aquest bloqueig.**
-
-Artefacte: `outputs/validation/ieee118_emt_topology/base_case.json`;
-script/logs al mateix directori. Explicació i comanda reproduïble a la
-secció 9 de `docs/buses_aislados_emt.md`. Pas següent: comunicar/estudiar una
-correcció justificada del validador, sense convertir globalment <2 en <1,
-i després validar DAE, inicialització, periodicitat i modes abans del catàleg.
-
-
-## Paquet per a desenvolupadors de VeraGrid
-
-A petició de l'usuari s'ha creat `bug/`: informe anglès `report.tex` i
-`report.pdf` (2 pàgines), `README.txt`, grid original `IEEE118busNREL.raw`,
-`reproduce.py` autònom i dos JSON observats. ZIP per compartir:
-`outputs/validation/veragrid_emt_bug.zip` (~138 kB). No s'ha enviat externament.
-
-El nou script no importa res del nostre pipeline i crida la factoria pública
-`build_emt_problem`, sense monkeypatch ni relaxació del validador. Inclou
-`--minimal` per generar un cas sintètic independent de 2 busos, 1 generador
-i 1 línia PI amb els mateixos R/X/B. No altera la grid IEEE original.
-
-Job `49161934`, gp_debug, 1 node, completat: **tots dos casos reprodueixen
-EmtTopologyError al constructor públic**, amb PF/PF3 convergits i C de rang 3.
-Això amplia la comprovació anterior del validador en context mínim. Encara
-no hi ha DAE inicialitzat ni modes, perquè el constructor s'atura al validador.
-Entorn mesurat: RHEL 9.6, Python 3.12.1, NumPy 2.5.3, SciPy 1.18.1,
-VeraGridEngine 6.7.0, submòdul net al commit
-`2692754f16a097c9b387b8b5741ae8ebc87efd52`.
-
-Compilació del report correcta. Per l'absència de `pdftex.map` global al BSC,
-s'ha usat el mapa existent: `pdflatex -jobname=report
-'\pdfmapfile{+cm.map}\input{report.tex}'` (sortida temporal fora del paquet).
-El format de `paper/main.tex` no s'ha tocat en aquesta tasca.
-Slurm confirma que el job gran `49160098` va quedar CANCELLED abans d'executar.
-
-
-## Actualització de Git abans del push autoritzat
-
-L'usuari ha demanat fer push del treball acumulat: catàleg únic, validació,
-launcher, esborrany conjunt del paper, paquet `bug/` i documents de context.
-Les 54 proves passen; sintaxi bash dels launchers correcta. El check de blancs
-del codi i la documentació passa. La còpia byte a byte del RAW conserva
-els blancs originals, que generen avisos de whitespace deliberadament.
-La llista històrica de fitxers sense commit de més amunt queda superada per
-aquest commit: consultar `git log -1` i `git status` per obtenir-ne l'estat final.
-Hi ha canvis locals addicionals a `.vscode/settings.json` i `.vscode/latexmk.sh`
-que no formen part d'aquest commit; es conserven sense modificar.
-
-
-## Consolidació mentre s'espera resposta de VeraGrid
-
-S'han afegit les mesures existents a `docs/teoria.md` (secció 8) i a
-`paper/main.tex` (resultats de verificació amb taula). Sense nous jobs,
-canvis del motor ni modificació del càlcul. Sense commit/push encara.
-Preàmbul, autors i capçalera IEEE preservats.
-
-Precisió important respecte del resum anterior: `settle_periods=10` és la
-DURADA TOTAL fins al final de la captura, no deu períodes previs més un.
-Se simula fins a 0.20 s i es captura [0.18,0.20] s. Els encapçalaments
-històrics que diuen «períodes previs» s'han d'interpretar amb aquesta correcció.
-
-La referència escalar dóna ordre observat ~1 per als dos signes; la resposta
-amb història tangent inicial nul·la explica el primer pas. No s'ha notificat
-una segona incidència ni canviat el motor. Millorar el tancament del cicle
-(factor ~74 amb 1200 passos i durada 10 vs 1 període) NO millora el residual
-ni la distància a l'espectre dens en aquella prova. No hi ha tolerància de
-tancament físicament justificada ni validació independent de tot l'espectre.
-El text del paper ja indica que el job 20 nodes es va cancel·lar sense executar.
-
-
-## Prioritat del cas d'estudi confirmada per l'usuari
-
-El paper s'ha de fer amb **IEEE 118 com a cas d'estudi principal**, tant per
-resultats de contingències com per rendiment. El 9 busos serveix per treballar
-en local i fer comprovacions numèriques. Pot aparèixer breument com a suport
-metodològic, però no substituir els resultats del 118 ni ocupar una secció
-experimental principal. La taula detallada del 9 s'ha retirat del manuscrit;
-les mesures es conserven a `docs/teoria.md` secció 8 i als artefactes originals.
-El cos del paper té ara subseccions pendents explícites per al cas base,
-contingències i rendiment del 118. No s'ha substituït el cas principal per
-una altra xarxa. Primer cal resoldre el bloqueig EMT i validar el 118 mateix.
-
-
-## Preparació de la validació del 118 mentre s'espera VeraGrid
-
-Afegit `validation/ieee118_mn.sh`, executable. `--dry-run` mostra la comanda
-sense carregar mòduls ni enviar res. Cas base original, gp_debug, un node,
-8 slots, 120 minuts per defecte; 600 passos/període, durada total 1 període,
-12 modes. Variables STEPS_PER_PERIOD, SETTLE_PERIODS, MODES i EXEC_TIME.
-Cada execució crea per defecte una carpeta de resultats nova. No usa SQLite.
-**No s'ha enviat cap job d'aquest launcher.** Esperar resposta/correcció EMT.
-
-Canvi a `validation/base_case.py`: el recompte simple de connexions només
-es registra com a `connection_count_candidates`; decideix el constructor
-original del motor (que ara encara rebutja SARGENTS). No hi ha monkeypatch
-ni relaxació de validacions. El filtre de producció no s'ha modificat.
-Protocol detallat a `docs/teoria.md` secció 9: primer funcionament base,
-refinament temporal, durada de preparació, selecció de modes i finalment
-poques contingències. El resum anterior del catàleg complet no s'ha de
-reprendre abans de superar aquestes etapes.
-
-Verificació: 54 tests passen, bash -n, dry-run i rebuig de paràmetres invàlids.
-Canvis posteriors al push 7a3ee01 encara sense commit/push.
-
-
-## Neteja autoritzada del repositori
-
-L'usuari ha demanat eliminar COMPLETAMENT `datagen/` i `legacy/`, així com
-auxiliars LaTeX i cachés Python, i afegir-ne les exclusions a Git.
-S'han eliminat les dues carpetes (incloent fitxers locals que hi contenien).
-README actualitzat: ja no formen part de l'estructura vigent; el mapa i
-les referències de més amunt són històriques respecte d'aquestes carpetes.
-**No s'ha tocat cap fitxer de docs/** en aquesta neteja; els seus canvis
-pendents anteriors es mantenen. S'han conservat submòduls, .venv, .git,
-outputs, PDFs finals, fonts LaTeX i figures. La neteja de cachés i auxiliars
-s'ha limitat al codi i documents del projecte, fora d'aquelles ubicacions.
-El .gitignore global incorpora auxiliars LaTeX i cachés d'eines Python;
-__pycache__ i *.py[cod] ja hi eren. No s'ha reescrit l'historial de Git.
-Les eliminacions estan al working tree, encara sense commit/push.
-
-
-## Commit de neteja i protocol de rendiment preparat
-
-A petició de l'usuari s'ha creat el commit **4116f3d** exclusivament amb
-eliminacions de datagen/legacy, .gitignore i README. Els canvis de validació,
-manuscrit, teoria, context i VS Code s'han mantingut fora d'aquest commit.
-No s'ha fet push d'aquest commit.
-
-Protocol preparat a `validation/PERFORMANCE.md`, sense modificar docs/.
-Inclou prerequisits científics, pilot, CU, strong scaling 1/2/4 nodes,
-persistència, tracing, repeticions, definicions de temps, còpies independents
-SQLite i una plantilla de comanda explícitament pendent d'execució.
-S'hi distingeixen mètriques disponibles i instrumentació del mestre pendent.
-Cap benchmark ni job nou enviat. Primer resposta de VeraGrid i validació modal
-real del cas base del 118; després poques contingències i pilot.
-
-
-## Instrumentació mínima del mestre
-
-Afegits a main.py temporitzadors perf_counter, sense canvis al càlcul físic,
-a l'esquema SQLite o a la política de tasques/lots. Logs JSON amb prefix
-PROCESS_PERFORMANCE: càrrega, enviament, espera, persistència i total, més
-selected/submitted/committed/committed_batches/batch_size/completed.
-El resum també surt si falla una etapa i només compta commits confirmats.
-RISK_PERFORMANCE separa el temps de run_analysis i l'estat de completitud.
-No s'escriu cap fitxer nou de mètriques. Total exclou preprocess, selecció
-IDs, informes i runtime; espera inclou sincronització/recepció; persistència
-inclou validació, serialització i transacció. En local el càlcul síncron queda
-dins submit_s, que no s'ha d'interpretar com overhead de PyCOMPSs.
-
-56 tests passen, incloent comprovació amb rellotge controlat de les etapes i
-comptatge parcial quan falla una transacció. No s'ha fet prova a Slurm ni
-benchmark. README i validation/PERFORMANCE.md actualitzats; docs/ intacte en
-aquest pas. Canvis encara sense commit/push, a part del commit de neteja
-4116f3d ja creat abans.
-
-
-## Delimitació confirmada per l'usuari
-
-`stability_analysis` és un altre treball. No n'importar models ni paràmetres,
-ni continuar l'auditoria dels seus Excel per a aquest projecte. El cas actual
-és el RAW del 118 amb els templates de VeraGrid que ja fem servir; la ruta
-del RAW dins el submòdul no implica utilitzar l'altre estudi.
-
-
-
-## Simplificació del càlcul modal
-
-A petició de l'usuari s'ha simplificat contingencies/contingency.py:
-
-- El recompte de connexions usa Counter i agrupa generadors/càrregues/shunts,
-  amb la mateixa regla per a dispositius actius i terminals.
-- El càlcul modal ja no construeix dos problemes EMT per substituir-ne un.
-  El constructor actual SmallSignalStabilityEmtDriver accepta pf_results i
-  pf_results_3ph: s'usen directament i es consulta el seu logger abans de run.
-- Eliminats imports de Logger/build_emt_problem que només servien per aquella
-  construcció redundant i comentaris obsolets sobre l'API/Arnoldi.
-- Es conserven models, opcions numèriques, tractament d'errors i criteris.
-  El paquet bug/ continua com a reproducció independent, sense modificar.
-
-60 tests passen, incloent recepció dels dos PF al mateix driver, parada davant
-errors de construcció, resultats absents i recompte de dispositius actius.
-No s'ha repetit simulació amb motor real ni enviat cap job en aquest pas.
-La revisió d'Excel de l'altre estudi també s'ha retirat del protocol de
-rendiment. No s'ha tocat docs/ ni s'ha fet commit/push d'aquest refactor.
-
-
-## Pipeline del 118 des de zero amb una sola comanda
-
-main.py accepta ara `--grid /ruta/IEEE118busNREL.raw` per seleccionar xarxa
-sense editar config.py, i `--reset-db` per forçar CLEAR_DB_ON_START=True en
-memòria. El nom de BD es deriva del grid dins el directori de BD existent,
-llevat que s'indiqui --db explícitament (té prioritat). Config.py al disc
-continua al 9. Ometre --pending/--all/--ids per fer preprocess + càlcul +
-informes en el mateix job; --preprocess continua fent només catàleg.
-
-Les opcions de grid/reset es rebutgen si es combinen amb modes de processar
-una BD existent. Es valida que el fitxer grid existeixi abans del reset.
-64 tests passen, incloent reinici real d'una BD temporal amb default de
-CLEAR_DB_ON_START=False. No s'ha tocat la BD real ni enviat cap job.
-La comanda de 20 nodes a gp_bsccs amb --grid, --db i --reset-db és al README.
-No reiniciar una BD mentre un altre job la fa servir. El reset no resol
-el bloqueig EMT de SARGENTS.
-
-
-## Publicació autoritzada dels canvis posteriors a la neteja
-
-L'usuari ha demanat push després d'afegir la comanda única del 118.
-Es publiquen el commit de neteja 4116f3d i un commit separat amb --grid,
---reset-db, temporitzadors, simplificació modal, validació i documents
-pendents. 64 tests passen; bash -n i git diff --check correctes.
-Preàmbul, autors i capçalera IEEE es conserven. Submòduls sense canvis.
-VS Code continua fora del commit: settings.json i latexmk.sh són locals.
-Consultar git log/status per l'identificador i l'estat final. No s'ha enviat
-cap job ni modificat la BD real durant la publicació.
+# Context del projecte
+
+Actualitzat el 7 de desembre de 2026. Llegir abans de treballar.
+Revalidar Git, Slurm i BD: els estats següents són una fotografia.
+Les instruccions actuals de l’usuari prevalen. Actualitzar les seccions,
+no acumular un diari cronològic.
+
+## Objectiu i decisions vigents
+
+Consolidar el càlcul EMT/modal amb IEEE9, obtenir resultats IEEE118 i després
+escriure un paper conjunt power systems/HPC. El 118 és el cas principal del
+paper; el 9 serveix per depurar i validar. El cas base i tres contingències
+N−1 del 118 tenen referències numèriques. Encara no hi ha escalabilitat multinode demostrada.
+
+- Català, eficiència i autonomia; pocs fitxers i experiments justificats.
+  Prioritzar casos per ID de les BD originals, sense còpies innecessàries.
+- Només desactivar elements de contingència. No canviar slack, setpoints,
+  R/X/G/B, taps, Vnom, connexions, ni inventar impedàncies de seqüència
+  o afegir dispositius físics per fer convergir el model.
+- PF observat no convergit i múltiples illes són risc. Excepcions sense
+  PF mesurat i modes no resolts són desconegut, no inestabilitat demostrada.
+- Preservar docs/, bug/, canvis VSCode de l’usuari i format IEEE del paper.
+  stability_analysis és un altre estudi: només en fem servir el RAW.
+- Actualitzar `paper/slides/` i el guió només quan l’usuari ho demani explícitament.
+- VeraGrid_TenSyGrid ha de quedar com al remot: no restaurar pedaços ni fer
+  fork. No push automàtic ni missatges externs. L’usuari vol revisar canvis.
+- L’usuari permet sobreescriure resultats originals. En aquesta regeneració
+  del9 volia esborrar personalment la BD: ja ho ha fet, verificat absent.
+  No tornar a esborrar-la ni regenerar-la per reprendre un job interromput.
+- Monitor eliminat i salloc49574709 cancel·lat. No recrear-los ni prometre
+  avisos automàtics amb el xat tancat. Slurm sí continua independentment.
+
+## Git i mapa de codi
+
+Repo principal a la branca `main`. Revalidar HEAD i els canvis locals en reprendre.
+El submòdul de VeraGrid executa `11ce9bd95` (master = origin/master),
+sense pedaços. Actualitzat el 7/12 després dels dos benchmarks. Els tres
+CSV amb CRLF tenien els bytes idèntics a l'antic HEAD; s'ha aplicat el
+fast-forward amb una excepció local i temporal a la conversió de text.
+L’usuari demana revisar periòdicament el remot. En reprendre experiments,
+fer `git -C VeraGrid_TenSyGrid fetch origin master` i revisar els commits.
+Fer `git pull --ff-only` quan hagin acabat els jobs que utilitzen el checkout
+compartit. MN5 denega `crontab` per a aquest compte i no hi ha revisió programada.
+Els 14 commits nous inclouen una millora de la tangent EMT, que es calcula
+després de la inicialització. Cap canvi directe al validador periòdic o a
+l'assemblatge DAE que el crida.
+Pedaços antics recuperables a stash@{0} de l’engine:
+«Local EMT patches before user-requested upstream restore 2026-12-01».
+Inclouen el validador PI, fix de definicions duplicades/tap² i tests.
+Estan RETIRATS; resultats antics amb aquests pedaços no validen el remot.
+
+- main.py + local_exec.sh/pycompss_mn.sh: pipeline i launchers principals.
+- contingencies/contingency.py: física, models i classificació.
+- contingencies/transformer_model.py: adaptador PI propi que conserva G/B
+  i taps dels equivalents importats com a transformadors. Continua actiu
+  FORA de VeraGrid. «Motor sense pedaços» no vol dir projecte sense adaptador.
+- validation/base_case.py: captura completa, salut temporal, periodicitat,
+  residus modals i operador dens del mateix problema si dimensió<=256.
+- validation/run_base_case.sh: únic launcher de validació de cas base.
+- validation/test_transformer_model.py: proves amb engine; tests/: lleugeres.
+- validation/EMT_FIX_REVIEW.md: HISTORIAL de correccions retirades, no estat actual.
+
+Prototips compactAD, perfils i launchers duplicats ja eliminats per petició.
+No recuperar-los automàticament; queden evidències a outputs/validation/.
+
+## Pipeline i BD
+
+Producció: PF equilibrat explícit (pf_results_3ph=None), illes, salut EMT
+20ms amb pas1us i després un altre problema EMT per Floquet/Arnoldi:
+12modes,600passos/període, StructuralAD. Cap fallback PF3 ni seqüència inventada.
+Upstream ha desactivat _validate_connections(); no reactivar el recompte.
+El filtre propi de menys de2connexions també s’ha retirat: només diagnòstic.
+
+BD originals:
+- outputs/databases/results_IEEE_9_Bus.db: regenerada pel 49769380 amb
+  78 contingències úniques (12N1+66N2). La BD anterior tenia 144 files.
+  Consultar les definicions noves abans de reutilitzar IDs antics.
+- outputs/databases/results_IEEE118busNREL.db:28680files (239N1+28441N2).
+  Històricament totes isolated_buses per SARGENTS, que té una sola línia;
+  això no prova illament físic (files amb1illa i PF convergit). Recalcular,
+  no relabelar manualment. ID1 actual118=línia0, sense altres desconnexions.
+- PK=contingency_id, taula contingency_results. Consultar en mode readonly.
+- RAW118: stability_analysis/stability_analysis/data/raw/IEEE118busNREL.raw.
+
+Sense selecció, main regenera i després calcula i genera informes de risc.
+--grid/--db seleccionen xarxa/BD; --reset-db força esborrat.
+--ids, --pending, --all NO regeneren; --skip-risk omet informes.
+config.py encara9 i CLEAR_DB_ON_START=True: no executar sense flags per
+reprendre resultats. --batch-size256 és mida de transacció, no concurrència.
+Només el mestre accedeix a SQLite; workers calculen.
+
+## Resultats de Slurm i punt de represa
+
+El pipeline9 anterior (49578350) va fallar a l'arrencada perquè COMPSs va
+separar el nom del grid pels espais. Amb la BD9 encara absent, el 5/12 s'ha
+rellançat com a 49769380 amb el grid per defecte de config.py. Els tres jobs anteriors
+del 118 amb 2 h (49578526, 49578581 i 49578813) han esgotat el temps.
+49578526 no ha desat cap resultat. La BD118 conserva 28.680 files amb
+`isolated_buses` i zero resultats modals.
+
+Amb StructuralCompiled i warmup desactivat, tots dos casos base del 118
+han completat la captura temporal: 601 i 1.201 mostres, amb 2,64 s i 3,03 s
+de construcció del solver, respectivament. Han esgotat el temps després
+d'iniciar el càlcul modal. Els diagnòstics posteriors 49620295 i 49620318
+han construït l'operador (2.900 × 2.900) en 145 i 122 s respectivament.
+Amb Krylov 30 i 80, cap job acaba en 2 h: últimes mostres de 19.346 i
+23.833 aplicacions de l'operador. Aquestes consumeixen més del 99,9% del
+temps mesurat dins d'ARPACK en totes dues proves. Prioritzar el cost per
+aplicació i el nombre d'aplicacions abans de tornar a escalar el catàleg.
+
+| Job | Càlcul | Cua / límit | Sortida |
+| --- | --- | --- | --- |
+| 49578526 | Repetició BD118 ID1, --skip-risk | gp_debug /2h | outputs/logs/compss/compss-49578526.out i .err |
+| 49578350 | Pipeline9 completa des de zero, informes inclosos | gp_bsccs /8h,1node8CPU | outputs/logs/compss/compss-49578350.out i .err |
+| 49578282 | Base9 StructuralCompiled, warmupOff | gp_debug /2h | outputs/validation/ieee9_base/20261201T164426Z_2748383/ |
+| 49578325 | Base9 StructuralAD de referència | gp_debug /2h | outputs/validation/ieee9_base/20261201T164620Z_2762915/ |
+| 49578581 | Base118 StructuralCompiled, warmupOff | gp_debug /2h | outputs/validation/ieee118_base/20261201T165414Z_2810982/ |
+| 49578813 | Base118 StructuralCompiled/off,1200passos | gp_debug /2h | outputs/validation/ieee118_base/20261201T165712Z_2826172/ |
+| 49620295 | Diagnòstic modal del base118, StructuralCompiled/off, 600 passos | gp_debug /2h | outputs/validation/ieee118_base/20261202T101020Z_1923811/ |
+| 49620318 | Mateix diagnòstic amb espai de Krylov de 80 vectors (referència de 30) | gp_debug /2h | outputs/validation/ieee118_base/20261202T101145Z_1941184/ |
+| 49769379 | Base118 amb espectre dens, StructuralCompiled/off, 600 passos | gp_debug /2h | outputs/validation/ieee118_base/20261205T165223Z_1893140/ |
+| 49769380 | Pipeline9 amb grid per defecte | gp_bsccs /8h,1node8CPU | outputs/logs/compss/compss-49769380.out i .err |
+| 49769451 | Refinament dens a 1.200 passos condicionat al resultat de 49769379 | gp_debug /2h | outputs/validation/ieee118_base/refinement_1200_EbBORP4Z/ |
+| 49770096 | Base118 dens a 600 passos amb tangent consistent del DAE | gp_debug /2h | outputs/validation/ieee118_base/20261205T172215Z_1958243/ |
+| 49771390 | Contrast temporal EMT del dominant del base118, 600 passos | gp_debug /2h | outputs/validation/ieee118_base/20261205T182145Z_2077901/ |
+| 49771689 | Primer pilot IEEE118: ID 1, línia índex 0, espectre dens i tangent consistent, 600 passos | gp_debug /2h | outputs/validation/ieee118_id1/20261205T183340Z_2095716/ |
+| 49771718 | Pilot IEEE118: ID 176, generador índex 0, mateixa configuració | gp_debug /2h | outputs/validation/ieee118_id176/20261205T183436Z_2097088/ |
+| 49771720 | Pilot IEEE118: ID 229, transformador índex 0, mateixa configuració | gp_debug /2h | outputs/validation/ieee118_id229/20261205T183438Z_2097201/ |
+| 49828447 | IEEE118 ID 1, ARPACK amb un mode, configuració tangent idèntica | gp_debug /2h | outputs/validation/ieee118_id1/20261207T104353Z_3658535/ |
+| 49828448 | IEEE118 ID 176, ARPACK amb un mode | gp_debug /2h | outputs/validation/ieee118_id176/20261207T104353Z_3658546/ |
+| 49828449 | IEEE118 ID 229, ARPACK amb un mode | gp_debug /2h | outputs/validation/ieee118_id229/20261207T104353Z_3658554/ |
+| 49829193 | Pilot PyCOMPSs, IDs 13,104,1,176,229 i `--pilot-dominant` | gp_debug /2h, 1 node, 8 CPU, CU=4 | outputs/logs/compss/compss-49829193.out i outputs/validation/ieee118_dominant_compss_yZmnVCVe/pilot.db |
+| 49829613 | Lot fix de rendiment, 14 casos del 118 | gp_debug /2h, 1 node, 8 CPU, CU=4 | outputs/logs/compss/compss-49829613.out i outputs/validation/ieee118_dominant_benchmark_MskeAnO6/results.db |
+| 49831901 | Mateix lot de 14, una tasca simultània prevista | gp_debug /2h, 1 node, 8 CPU, worker=4, CU=4 | outputs/logs/compss/compss-49831901.out i outputs/validation/ieee118_dominant_cu4_0nrEKQJ1/results.db |
+| 49831902 | Mateix lot de 14, dues tasques simultànies previstes | gp_debug /2h, 1 node, 8 CPU, worker=8, CU=4 | outputs/logs/compss/compss-49831902.out i outputs/validation/ieee118_dominant_cu8_dfTnLIEt/results.db |
+
+El 49829613 ha acabat en 37m38 i ha confirmat 14/14 resultats. Deu
+dominants creixents (28,04–33,19 s⁻¹, residu màxim 9,39e-10), una illa
+dividida i un PF no convergit. Els IDs 202 i 28008 són desconeguts,
+amb rebuig d'inicialització periòdica (residus 64,5 i 64,7). Tots dos
+desconnecten el generador índex 26. És una coincidència per diagnosticar,
+no prova de causa. Cobertura de la mostra: 12/14 (85,7%).
+
+49831901 i 49831902 completats amb motor `bac1b901c`, una i dues tasques
+simultànies, respectivament, en un node de 8 CPU. Tots dos confirmen 14/14
+resultats, amb diagnòstics i motius idèntics en tots els casos i els deu
+exponents complexos idèntics. Cobertura de la mostra 12/14. Temps de
+processament 2.237,96 i 1.133,78 s (1,97×); temps Slurm 37m58 i 19m34
+(1,94×). Cada directori de memòria cau d'inicialització va començar buit
+i conté deu fitxers després de la prova. Una parella per configuració,
+concurrència dins d'un node. No és escalabilitat multinode.
+
+49833488 completat en 44 s amb només l'ID 202, a `gp_debug`, motor
+`11ce9bd95`. El PF equilibrat convergeix en una illa, però el validador
+periòdic rebutja el DAE abans de la simulació i els modes, amb residu
+màxim 64,51356. Les tres files algebraiques 3826–3828 (índex zero) tenen
+els residus més alts a les quatre fases. Són sumes de corrents dels
+terminals de branca `if_*` i `it_*` en A/B/C. Falten els UID i la
+correspondència a bus i elements concrets per establir la causa.
+Log i script a `outputs/validation/ieee118_id202_11ce9bd95_gxPHUrTX/`.
+La prova ha llegit la BD original sense actualitzar-la.
+
+49834009 compara la inicialització de l'ID 202 i la xarxa base del 118,
+mateix motor i configuració, un node a `gp_debug`. Enllaça les equacions
+de Kirchhoff amb el bus i els corrents amb els terminals mitjançant
+identificadors simbòlics. Consulta la BD en mode readonly i s'atura abans
+d'integrar o calcular modes. Revisar els registres `ROW`, `INIT`,
+`ADDITIONAL_CHECK` i `CHECKED` a
+`outputs/validation/ieee118_kcl_L2x9hg4f/slurm-49834009.out`. Si la via Auto
+del control és diferent, el log separa la seva comprovació periòdica
+addicional del resultat de la inicialització nativa.
+
+49829193 ha completat en 8m02, amb 5/5 resultats persistits. ID 13: dues
+illes; ID 104: flux no convergit en una illa. IDs 1,176,229: exponents
+dominants +32,0773457602, +30,9029585298 i +32,0663472766 s⁻¹,
+diferència <9e-10 s⁻¹ contra els densos. Residus ≤1,15e-10 i 31
+aplicacions per resolució, 8,9–9,1 s. Operador 123–124 s aproximadament.
+49829613 enviat amb IDs 13,104,1,176,229,86,202,233,11009,17014,17047,
+27519,28008,28647. Els nou casos afegits són els IDs centrals ordenats de
+cada estrat (3 tipus N−1 i 6 parelles N−2) amb una illa i PF convergit a
+les dades històriques. El càlcul torna a avaluar tots els casos. La mostra
+avalua el flux i el rendiment, sense estimar cobertura global del catàleg.
+
+El pilot fa servir el llançador normal de PyCOMPSs i una còpia SQLite.
+IDs 13 i 104 són controls històrics d'illes i PF no convergit. Els altres
+tres tenen referència densa. `--pilot-dominant` és optatiu, requereix IDs
+i skip-risk, i fa una sola captura EMT amb StructuralCompiled/off, 600
+passos i tangent consistent. Valida tancament (≤1e-4) i residu modal
+(≤1e-8). Si el mode calculat no creix segons el llindar, desa l'exponent
+amb estat `modal_dominant_unresolved`. No dona un veredicte estable només
+a partir d'un mode. El mestre registra `DOMINANT_MODE_PERFORMANCE` per
+separar fases i aplicacions, a més de `PROCESS_PERFORMANCE`. 67 tests
+locals passats. Revalidar Slurm, els cinc resultats i els dominants abans
+de preparar un conjunt més gran o una comparació de nodes.
+
+El pilot dens ha completat els tres casos. Valors de màxim Re(λ), residu
+relatiu màxim, tancament escalat i temps Slurm: ID 1 +32,07735 s⁻¹,
+3,99e-9, 1,54e-5, 16m57; ID 176 +30,90296 s⁻¹, 8,09e-10, 1,38e-5,
+21m17; ID 229 +32,06635 s⁻¹, 7,62e-10, 1,53e-5, 23m05. El log conserva
+el resum d'ID 1. El directori `results/` d'aquest cas no s'ha pogut llegir
+en la verificació del 7/12; els JSON dels altres dos estan disponibles.
+
+Comparació completada amb `MODE_COUNT=1 PROFILE_MODAL=1 DENSE_MODAL=0` i
+mateixos IDs, 600 passos, StructuralCompiled/off i tangent consistent.
+Els tres jobs coincideixen en Re(λ) dominant amb diferència absoluta
+≤1,15e-9 s⁻¹ i residus ≤1,07e-10. ID 1: 6m13, 1,06e-10; ID 176:
+6m04, 5,48e-11; ID 229: 6m06, 2,83e-11. Cada ARPACK va fer 31
+aplicacions (~9,2 s); construir l'operador encara costa ~120 s.
+El següent pas és un pilot del pipeline PyCOMPSs amb aquesta opció modal
+optativa i casos de retorn anticipat. No extrapolar els temps a l'espectre
+complet ni als 28.680 escenaris.
+
+El pilot usa `CONTINGENCY_ID=1 DENSE_MODAL=1 CONSISTENT_DAE_TANGENT=1
+EMT_SOLVER=structuralCompiled COMPILED_WARMUP=off ./validation/run_base_case.sh 118`.
+El validador llegeix la definició de la BD en mode readonly i desa el resultat
+separadament. S'ha comprovat la selecció a SQLite, la CLI i la sintaxi.
+En reprendre, revisar el log i comparar captura, tancament, modes i residus
+amb el base118 consistent (49770096). A petició de l'usuari, ja s'han posat
+en cua els casos índex 0 de generador i transformador, també N−1. Aquest
+pilot cobreix els tres tipus d'element amb un cas cadascun. Els nous jobs
+esperen pel límit d'un job simultani a gp_debug. Les sortides del validador
+són separades de la via de producció i no actualitzen la BD.
+
+El contrast `TEMPORAL_GROWTH=1` recupera un mode dominant real amb ARPACK
+i tangent consistent, i en verifica el residu (≤1e-8). Recupera la component
+algebraica amb el jacobià inicial i projecta les llavors al DAE no lineal
+a fase zero. Comprova els residus d'inicialització i integra un període
+amb el solver natiu per a ±1e-4 i ±5e-5. Compara les diferències centrals
+en les mateixes coordenades tangents amb el multiplicador modal. La projecció
+ha passat una prova local amb un DAE no lineal de solució coneguda.
+49771390 COMPLETED 9 min 55 s. ARPACK (k=1) recupera μ=1,899470716
+en 31 aplicacions i 11,33 s d'ARPACK (residu modal 1,61e-11). EMT aparellat
+dona μ=1,899558384 per a 1e-4 i μ=1,899241862 per a 5e-5, errors relatius
+0,00462% i 0,01205%. Exponents observats +32,08107 i +32,07274 s⁻¹
+per +32,07876 s⁻¹ predit. Quatre residus inicials <1e-10. Error vectorial
+projectat 0,14–0,19%. L'acord verifica el dominant en l'EMT no lineal
+del mateix model a 600 passos i en un període, no amb un motor independent.
+Els casos de k=12 tenien una altra configuració de tangent i un altre
+objectiu espectral; no usar 31 aplicacions com un speedup controlat.
+
+El 49770096 repeteix el 49769379 amb `CONSISTENT_DAE_TANGENT=1` al
+validador. El log confirma la construcció de la tangent i la dimensió de la
+base admissible. El JSON registra si s'ha aplicat i els residus dels modes
+respecte de l'operador projectat. Comparar-lo amb el 600 original per aïllar
+l'efecte de la tangent, i comparar separadament 600/1.200 amb les mateixes
+opcions. Si el mode dominant és sensible a una d'aquestes decisions,
+mantenir la interpretació física oberta i revisar el cas abans de llançar
+contingències. L'opció nova és optativa i s'ha verificat la sintaxi i la CLI.
+
+49769379 ha acabat en 24 min 46 s. A 600 passos, operador 2.900 × 2.900
+(136,1 s), matriu densa (1.073,9 s) i diagonalització (13,3 s). Resultat a
+`results/steps_600_settle_1.json`: PF i captura convergits, 601 mostres,
+12 modes seleccionats, residu relatiu màxim 5,18e-14 i tancament escalat
+dels estats 1,54e-5. El radi espectral és 1,8989763 i el màxim Re(λ) del
+model discret és +32,06575 s⁻¹. El refinament 49769451 ha acabat en
+39 min 26 s: radi 1,8992240, màxim Re(λ) +32,07227 s⁻¹, residu 6,10e-14
+i tancament 3,86e-6 (quatre cops més petit). El canvi del dominant és
++0,00652 s⁻¹ (~0,020%). Les dues proves usen `consistent_dae_tangent=False`.
+El 49770096 ha acabat en 17 min 19 s. Ha construït la base tangent
+2.900 × 2.139 en 32,86 s i ha resolt l'operador projectat a 600 passos.
+Resultat: radi 1,8994707, màxim Re(λ) +32,07876 s⁻¹ i residu relatiu màxim
+5,86e-9. El caràcter creixent del dominant es manté amb totes dues proves
+(refinament i tangent), amb canvis <0,0131 s⁻¹ respecte de la referència.
+El contrast amb simulació EMT temporal pertorbada ha acabat amb acord
+quantitatiu (49771390). El refinament conjunt de pas i tangent encara no
+s'ha provat. El pas següent per al paper és un pilot de contingències del
+118 que arribi al càlcul modal, amb resultats comparables i cobertura explícita.
+
+49769380 ha completat en 3 min 13 s. La BD9 i els informes concorden:
+53 fallades (48 illes, 4 PF no convergits i 1 inestabilitat modal), 14
+estables i 11 desconeguts, cobertura 85,9%. Els 11 rebutgen la inicialització
+periòdica del DAE. En 9 es desconnecta el generador 0 (residus 1,02–3,32).
+En els altres 2 (IDs 42 i 57) els residus són 1,07e-6 i 1,60e-6. Aquest
+rebuig té lloc abans de l'extracció modal. La BD i l'informe corresponen a
+l'execució de referència. Investigar un cas de cada grup si cal desplegar
+el diagnòstic d'inicialització. No reclassificar-los per la magnitud del residu.
+
+El refinament espera que acabi 49769379. Comprova que el JSON de 600 passos
+tingui captura convergida i 12 modes, residu relatiu màxim ≤ 1e-8 i error
+escalat de tancament dels estats ≤ 1e-4. Aquest darrer llindar és un filtre
+exploratori per decidir si s'executa, no un criteri d'estabilitat. Si passa,
+registra les distàncies dels modes seleccionats a l'altre espectre, el radi
+espectral, la part real màxima, els residus i el tancament a cada resolució.
+Si manca el JSON o el filtre no es compleix, deixa constància al log i surt.
+
+Astra ha completat la revisió. El 49769379 prova `DENSE_MODAL=1` al
+validador. Construeix la matriu de monodromia aplicant l'operador natiu als
+vectors de la base canònica. El driver selecciona els 12 modes dominants i
+el validador comprova els residus amb l'operador original. El JSON desa
+l'espectre complet i els multiplicadors seleccionats. Les 2.900 aplicacions
+costarien uns 14–18 min segons els perfils d'ARPACK. Queden per mesurar
+la diagonalització i el temps total. La rutina densa ha passat una prova
+local amb espectre conegut i parell complex. La prova IEEE118 està enviada.
+Revisar el tancament del cicle i els residus (objectiu inicial 1e-8). Si
+passen, repetir amb 1.200 passos i emparellar els multiplicadors per detectar
+modes quasi neutres sensibles al pas. Valorar una altra revisió d'Astra si
+el refinament deixa dubtes o el càlcul dens troba un nou coll d'ampolla.
+
+La comparació d'ARPACK és amb `KRYLOV_DIM=80 PROFILE_MODAL=1
+EMT_SOLVER=structuralCompiled COMPILED_WARMUP=off ./validation/run_base_case.sh 118`.
+Mateixos 600 passos i 12 modes. Comparar aplicacions de l'operador, temps total,
+convergència i residus. Una dimensió més gran pot canviar el cost de cada
+iteració. Si el retard és anterior a ARPACK, la dimensió no el resol.
+
+El diagnòstic usa `PROFILE_MODAL=1` al llançador existent i registra els
+missatges `modal profile:` al fitxer `.out` amb buidatge immediat. Mesura
+la construcció de l'operador de Floquet i, si arriba a ARPACK, la durada i
+el recompte d'aplicacions de l'operador. Conserva els paràmetres numèrics
+del cas de 600 passos. Sintaxi i diff verificats; prova amb VeraGrid pendent.
+En reprendre, si queda a la construcció de l'operador, mirar les avaluacions
+del jacobià i les factoritzacions LU. Si entra a ARPACK, calcular el cost
+per aplicació i comparar el temps acumulat amb el temps total d'ARPACK.
+Si el driver retorna, comprovar també els residus del JSON abans d'escalar.
+
+L’usuari ha acceptat explícitament arriscar una prova addicional abans de
+tenir el resultat118:49578813 és refinament temporal de49578581 (600→1200),
+mateix model físic i12modes. Independents, sense dependènciaSlurm; no implica
+autorització per enviar tot el catàleg118 ni modificar el motor.
+
+Els dos validadors9 comparteixen xarxa, pas600 i12modes.49578282 ha completat:
+PF/captura convergits,601mostres,12modes; build0.139s,simulació2.13s,total35.20s,
+residualmodal1.37e-9,tancamentestats4.18e-6,màximreal5.30e-12,dens−1.28e-12,
+distànciamultiplicadorsdens5.49e-6.
+Referència49578325 completada:PF/captura convergits,601mostres,build32.59s,
+simulació0.360s,total57.35s,residual2.75e-10,màximreal1.02e-10,
+dens1.47e-13,distànciamultiplicadorsdens5.67e-6. L’alternativa redueix
+arrencada però al9 és més lenta per simular; no extrapolar al118 encara.
+Amb aquest resultat enviat49578581, prova exploratòriaBASE118 del mateix
+solver natiu, no catàleg ni canvi de producció. Els validadors usen factory i
+accessor de jacobià natius i desen solver_build_s/simulate_s. El pipeline
+productiu continua StructuralAD. No donar StructuralCompiled per més ràpid
+abans de comparar convergència, residus, periodicitat i dense_check.
+
+49577325 conserva20min perquè Slurm ha rebutjat ampliar-lo en execució.
+49578350 substitueix49577832 (cancel·lat mentre pendent) per ampliar també
+el límit internCOMPSs. Altres IDs cancel·lats no s’han de rellançar.
+Confirmat TIMEOUT de49577325, enviada la repetició118 de2h **49578526**,
+mateix solver i model sense pedaços. No és una prova del backend alternatiu.
+
+## Evidència útil i coll d’ampolla
+
+Amb motor remot sense pedaços, dos casos de la BD9 antiga completats:
+- 49576618,ID121=generador1:1m35job,55.89sprocessament,12modes,
+  PFconvergit,1illa,statusok,caperror,màximreal4.2899e-12.
+- 49577243,ID13=línia1:1m42job,67.23sprocessament,12modes,
+  PFconvergit,1illa,statusok,caperror,màximreal2.7934e-9.
+Aquestes files s’han eliminat amb la regeneració autoritzada de la BD9.
+
+MostresGDB del49577325 a~9–10min confirmen:
+_safe_njit ← SparseADJacobian.__init__ ← build_emt_solver ←
+EmtSimulationDriver ← run_small_signal_emt_analysis. CompilacióNumba durant
+preparació de salut temporal, encara abans dels modes. Worker~96%d’un nucli,
+RSS~1.5–2.6GiB. No prova de bloqueig per memòria ni esperaCOMPSs.
+El kernel usa nb.jit sense parallel=True: més cores no acceleren aquesta
+compilació. COMPSs sí reparteix contingències independents.
+El tape compacte natiu no admet heaviside i pot caure al kernel AD generat
+gran. StructuralCompiled/warmupOff evita compilar aquell kernel però l’avalua
+enPython; pot reduir arrencada i alentir passos. És la prova pendent del9.
+Intent d’instal·lar py-spy temporal rebutjat automàticament; no instal·lat.
+GDB local ha resolt el diagnòstic, sense canvis al motor.
+
+Problema científic pendent: modes quasi neutres. Validacions base9 anteriors
+(amb pedaços)600/1200passos donaven màximrealARPACK1.69e-6/9.00e-6,
+mentre operador dens~0; residus1.58e-10/1.80e-9. Evidències a
+outputs/validation/ieee9_base/20261201T145416Z_1877205/ i
+20261201T145844Z_1930159/. No atribuir-ho a inestabilitat física ni relaxar
+arbitràriament el llindar1e-6. Modes seleccionats no certifiquen tot l’espectre.
+73tests de l’adaptador i66tests de projecte havien passat abans dels últims
+canvis del validador. No atribuir els95tests històrics de pedaços al motor remot.
+
+## BSC i següent pas
+
+Proves petites a gp_debug,1node,màxim120min. L’usuari prefereix marge:
+validador ja demana2h. Pipelines completes autoritzades a gp_bsccs;
+9actual8h. Màxim conegutgeneral2880min. QOSMaxJobsPerUserLimit impedeix
+simultanisdebug: els validadors esperen el118. No hi ha salloc ni monitor.
+COMPSs3.4.post2609, hdf5+Python3.12.1 abans de .venv; unsetPYTHONHOME/PYTHONPATH.
+local_disk per master/worker; BD i informes persistents al compartit.
+Sense --mem (2GB/CPU per defecte); threadsOMP/MKL/OPENBLAS/NUMEXPR1.
+COMPUTING_UNITS1 reserva un core per tasca. No afegir --wall_clock_limit:
+enqueue_compss el deriva d’EXEC_TIME. Ampliar només Slurm no amplia COMPSs.
+
+1. Revalidar els jobs de la taula, llegir logs i BD/informes; no duplicar pipeline9.
+2. Comparar els dos solvers al9 amb criteris numèrics, no només exitcode/temps.
+3. Al 118, revisar alternatives a l'Arnoldi actual i com validar els modes
+   obtinguts. Els perfils ja separen la construcció de l'operador i ARPACK.
+4. Paper després de validar. No copiar benchmark118~87.6s de trunk: utilitza
+   un altre model/dades i omple seqüències absents. No aplicable al nostreRAW.
+   ML=multilineal: pipeline actualNOusaML. La conversió globalEMT del missatge
+   extern no és al checkout; l’usuari no pot aportar commit/diff, no insistir.

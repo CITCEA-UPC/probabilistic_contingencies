@@ -15,7 +15,7 @@ import traceback
 def inspect_grid(grid_path):
     from contingencies import contingency as ct
     from VeraGridEngine.basic_structures import Logger
-    from VeraGridEngine.Devices.Dynamic.static_parameter_mapping import build_line_static_matrices
+    from VeraGridEngine.Devices.Dynamic.static_parameter_mapping_unified import build_line_static_matrices
     from VeraGridEngine.Simulations.EMT.problems import emt_problem_dae as engine
 
     tic = time.perf_counter()
@@ -61,7 +61,7 @@ def inspect_grid(grid_path):
                     'X': float(branch.X), 'B': float(branch.B),
                 }
                 if branch in grid.lines:
-                    r, l, c = build_line_static_matrices(grid, branch)
+                    r, l, c, _ = build_line_static_matrices(grid, branch)
                     detail['emt_R'] = r.tolist()
                     detail['emt_L'] = l.tolist()
                     detail['emt_C_per_terminal'] = c.tolist()
@@ -76,6 +76,7 @@ def inspect_grid(grid_path):
         context.grid = grid
         context.logger = Logger()
         context._device_type_disposition = engine._build_emt_device_type_disposition_table()
+        context._local_external_mapping_by_block_uid = dict()
         try:
             context._validate_connections()
             report['original_engine_validator'] = {'accepted': True}

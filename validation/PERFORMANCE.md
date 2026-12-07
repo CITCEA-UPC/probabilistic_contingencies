@@ -1,8 +1,10 @@
 # Protocol de rendiment: IEEE 118
 
-**Estat: preparat, no executat.** Primer cal resoldre el rebuig de connectivitat
-EMT i validar la part modal del 118. El cas principal del paper és el 118;
-el 9 es reserva a desenvolupament local i comprovacions de suport.
+**Estat a 7 de desembre de 2026.** El cas base del 118 té una referència densa
+i un contrast temporal no lineal del mode dominant. Tres contingències N−1
+tenen una referència densa amb tangent consistent. La comparació amb ARPACK
+amb un mode està en curs. Les proves multinode encara no s'han executat.
+El 9 és una comprovació de suport del flux complet i la cobertura.
 
 ## Model estudiat
 
@@ -12,23 +14,45 @@ La ruta del RAW dins aquell submòdul només identifica el fitxer estàtic utili
 
 ## Condicions abans de començar
 
-1. Comprovar la resposta del constructor amb `bug/reproduce.py`, sense patches
-   temporals ni modificacions físiques de la xarxa.
-2. Validar el cas base amb `validation/ieee118_mn.sh`: inicialització,
-   convergència, periodicitat, refinament i modes. Revisar cada prova abans
-   d'enviar la següent. Veure els comentaris del launcher per a les opcions.
-3. Adaptar, si la solució de VeraGrid ho requereix, el filtre anticipat del
-   pipeline productiu. Actualment encara pot rebutjar SARGENTS abans del motor.
-4. Provar contingències representatives individualment a `gp_debug`, un node:
-   una línia, un generador i un transformador, i casos amb retorn anticipat.
-   Seleccionar els IDs a partir de les definicions de la BD vigent.
-5. Fixar els paràmetres numèrics a partir de la validació, sense canviar slack,
-   despatx o dades de xarxa. Els modes han de calcular-se realment en una part
-   representativa del workload. Una BD amb totes les files calculades però
-   rebutjades abans d'EMT no valida rendiment de la part modal.
+1. Preservar les dades físiques i la configuració operativa. El flux actual
+   usa PF equilibrat i conserva el recompte de connexions només com a
+   diagnòstic. El rebuig antic de SARGENTS pertany a les files històriques.
+2. Tancar la comparació del pilot modal documentada a continuació. La
+   configuració dense/ARPACK del validador encara és separada del pipeline
+   PyCOMPSs, que manté StructuralAD i 12 modes.
+3. Si s'adopta una configuració nova al pipeline, comprovar primer que
+   manté els resultats i els diagnòstics en un subset amb casos modals i
+   casos amb retorn anticipat. Fixar els IDs abans de comparar recursos.
 
 No enviar benchmarks abans de superar aquestes condicions. No executar
 automàticament tota la matriu d'experiments.
+
+## Comparació modal en curs
+
+Totes les execucions de la taula fan servir 600 passos per període,
+StructuralCompiled amb warmup desactivat i tangent consistent del DAE.
+Cada càrrega correspon a un únic cas del catàleg IEEE 118.
+
+| ID | Element desconnectat | Job dens | Re(λ) dominant dens (s⁻¹) | Residu relatiu màxim dens | Job ARPACK k=1 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 1 | Línia índex 0 | 49771689 | +32,07735 | 3,99·10⁻⁹ | 49828447 |
+| 176 | Generador índex 0 | 49771718 | +30,90296 | 8,09·10⁻¹⁰ | 49828448 |
+| 229 | Transformador índex 0 | 49771720 | +32,06635 | 7,62·10⁻¹⁰ | 49828449 |
+
+Per a cada parella, recuperar els valors sense arrodonir del JSON o del log.
+Comparar el dominant complex i la seva part real, el residu del dominant,
+el tancament del cicle i la dimensió projectada. L'objectiu preliminar és un
+residu relatiu ≤ 10⁻⁸. Les referències denses resolen l'espectre complet i el
+validador en comprova els 12 seleccionats. Les proves iteratives busquen
+només el dominant. Cal distingir el cost de recuperar el mateix dominant
+del cost de resoldre tot l'espectre.
+
+Recollir el nombre d'aplicacions i el temps d'ARPACK, la construcció de
+l'operador, la construcció densa i diagonalització quan pertoqui, i el temps
+Slurm. Separar aquestes fases quan es compari el cost. Els tres casos són
+una comprovació de viabilitat amb una repetició per mètode i cas. La selecció
+del primer element de cada tipus encara no permet estimar la cobertura del
+catàleg ni afirmar un speedup general. Les rutes dels logs són a CONTEXT.md.
 
 ## Workload comparable
 
@@ -167,6 +191,25 @@ No cal afegir un sistema nou de traçabilitat.
 
 
 ## Interpretació dels resums del mestre
+
+Es pot generar un resum JSON amb `validation.benchmark_report`. Cal indicar
+els IDs exactes en el mateix ordre d'enviament i una parella BD/log per
+execució. Exemple del pilot de cinc casos:
+
+```bash
+python3 -m validation.benchmark_report --ids 13,104,1,176,229 \
+  --run outputs/validation/ieee118_dominant_compss_yZmnVCVe/pilot.db \
+        outputs/logs/compss/compss-49829193.out
+```
+
+Repetir `--run BD LOG` per comparar més execucions de la mateixa càrrega. El
+resum creua les definicions, els estats i els diagnòstics, i dona la distància
+entre els exponents quan cada execució en retorna un. Conserva els temps i
+les mètriques modals per cas. En un log parcial només compta el prefix d'IDs
+amb transacció confirmada, perquè les còpies de les BD porten files històriques.
+El temps de paret i el consum reservat es recuperen de Slurm per separat.
+El resum no fixa una equivalència modal universal ni calcula speedup si
+dues càrregues poden diferir en cobertura o qualitat.
 
 `PROCESS_PERFORMANCE` inclou `selected`, `submitted`, `committed`,
 `committed_batches`, `batch_size` i `completed`, a més dels temps

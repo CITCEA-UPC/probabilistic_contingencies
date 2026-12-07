@@ -185,3 +185,15 @@ Aquestes proves comproven el flux real i el transport entre nodes per a un cas p
 Les comandes d’entrada s’han mantingut a l’arrel. Les BD que hi havia a l’arrel s’han traslladat a `outputs/databases/`; `plots/`, `compss_logs/`, `slurm_outputs/` i els perfils s’han agrupat a `outputs/`. Els documents `teoria.md`, `bsc.md` i `notes.txt` són ara a `docs/`.
 
 `outputs/` queda exclòs de Git, excepte la seva guia. Els fitxers generats que abans estaven versionats es conserven localment a la nova ubicació. Les referències a rutes antigues dins dels logs històrics no s’han reescrit.
+
+## Validació del cas base
+
+Una prova cada vegada, amb un job propi a `gp_debug`:
+
+```bash
+./validation/run_base_case.sh 9
+```
+
+Els logs i resultats es desen a `outputs/validation/ieee9_base/`.
+Validar captura, periodicitat i modes abans de passar al cas118:
+`./validation/run_base_case.sh 118`. No usa ni regenera la BD de contingències.
