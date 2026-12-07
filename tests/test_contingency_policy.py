@@ -4,10 +4,11 @@ from collections import Counter
 from itertools import chain
 import json
 from pathlib import Path
+import sys
 from types import SimpleNamespace
 import time
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 
 class Modes(list):
@@ -31,7 +32,7 @@ class ContingencyPolicyTests(unittest.TestCase):
         self.vge.open_file.return_value=self.grid
         self.vge.power_flow.return_value=SimpleNamespace(converged=False)
         self.vge.power_flow3ph.return_value=SimpleNamespace(converged=True)
-        self.scope={'time':time,'ast':ast,'json':json,'vge':self.vge,
+        self.scope={'time':time,'ast':ast,'json':json,'vge':self.vge,'STEPS_PER_PERIOD':600,
                     'np':SimpleNamespace(max=max),'STABLE_MAX_REAL_PART':1e-6,
                     'resolve_grid_path':lambda path:path,
                     'get_buses_with_few_connections':Mock(return_value=[]),
@@ -40,7 +41,7 @@ class ContingencyPolicyTests(unittest.TestCase):
                     'run_small_signal_emt_analysis':Mock(return_value={'emt_ok':True,'error':False}),
                     'run_small_signal_eigenvalues':Mock(return_value=Modes([-.1+1j])),
                     'EmtTopologyError':type('EmtTopologyError',(Exception,),{})}
-        for name in ('OK','ISOLATED_BUSES','PF_NOT_CONVERGED','PF3_ERROR','PF3_NOT_CONVERGED','EMT_TOPOLOGY_ERROR','SMALL_SIGNAL_ERROR'):
+        for name in ('OK','ISLANDING','ISOLATED_BUSES','PF_NOT_CONVERGED','PF3_ERROR','PF3_NOT_CONVERGED','EMT_TOPOLOGY_ERROR','SMALL_SIGNAL_ERROR'):
             self.scope['STATUS_'+name]=name.lower()
         exec(compile(ast.Module(body=[function],type_ignores=[]),str(source),'exec'),self.scope)
         self.definition={'grid_path':'test.raw','lines':'[1]','generators':'[0]','transformers':'[1]'}
@@ -72,24 +73,76 @@ class ContingencyPolicyTests(unittest.TestCase):
         result=self.calculate()
         self.assertEqual(result['status'],'ok')
         self.assertTrue(result['stable'])
-        self.vge.power_flow3ph.assert_called_once_with(self.grid)
+        self.vge.power_flow3ph.assert_not_called()
+        self.scope['run_small_signal_emt_analysis'].assert_called_once_with(
+            self.grid,self.vge.power_flow.return_value,None)
+        self.scope['run_small_signal_eigenvalues'].assert_called_once_with(
+            self.grid,self.vge.power_flow.return_value,None)
         self.assert_network_preserved()
 
-    def test_pf3_failure_is_not_recovered_with_another_operating_point(self):
+    def test_missing_sequence_data_is_not_fabricated_or_required(self):
         self.vge.power_flow.return_value.converged=True
-        self.vge.power_flow3ph.return_value.converged=False
-        self.assertEqual(self.calculate()['status'],'pf3_not_converged')
-        self.scope['attach_emt_models'].assert_not_called()
+        self.vge.power_flow3ph.side_effect=ValueError('missing Z0')
+        for gen in self.grid.generators:
+            gen.R0=gen.X0=gen.R2=gen.X2=1e-20
+        result=self.calculate()
+        self.assertEqual(result['status'],'ok')
+        self.vge.power_flow3ph.assert_not_called()
+        for gen in self.grid.generators:
+            self.assertEqual((gen.R0,gen.X0,gen.R2,gen.X2),(1e-20,)*4)
         self.assert_network_preserved()
 
-    def test_rejected_terminal_does_not_change_slack_or_add_devices(self):
+    def test_islanding_returns_risk_without_emt_or_modal_calculation(self):
+        self.vge.power_flow.return_value.converged=True
+        self.scope['get_islands_info'].return_value=(2,[1,2])
+        result=self.calculate()
+        self.assertEqual(result['status'],'islanding')
+        self.assertEqual(result['n_islands'],2)
+        self.assertTrue(result['islands'])
+        self.assertFalse(result['stable'])
+        self.assertFalse(result['errors'])
+        self.scope['attach_emt_models'].assert_not_called()
+        self.scope['run_small_signal_emt_analysis'].assert_not_called()
+        self.scope['run_small_signal_eigenvalues'].assert_not_called()
+        self.assert_network_preserved()
+
+    def test_connection_count_alone_does_not_reject_capacitive_terminal(self):
         self.vge.power_flow.return_value.converged=True
         self.scope['get_buses_with_few_connections'].return_value=[self.grid.buses[0]]
         result=self.calculate()
-        self.assertEqual(result['status'],'isolated_buses')
-        self.assertEqual(result['n_islands'],1)
+        self.assertEqual(result['status'],'ok')
         self.assertEqual(result['isolated_buses'],['bus 0'])
-        self.scope['attach_emt_models'].assert_not_called()
+        self.scope['run_small_signal_emt_analysis'].assert_called_once()
+        self.assert_network_preserved()
+
+    def test_pilot_records_growth_and_does_not_claim_stability_from_one_mode(self):
+        self.vge.power_flow.return_value.converged = True
+        self.definition['pilot_dominant'] = True
+        compute = Mock()
+        module = SimpleNamespace(compute_dominant_mode=compute)
+        with patch.dict(sys.modules, {'contingencies.dominant_mode': module}):
+            for exponent, status in ((32.0, 'ok'), (-0.1, 'modal_dominant_unresolved')):
+                with self.subTest(exponent=exponent):
+                    compute.return_value = Modes([complex(exponent)]), {'relative_residual': 1e-10}
+                    result = self.calculate()
+                    self.assertEqual(result['status'], status)
+                    self.assertFalse(result['stable'])
+                    self.assertEqual(json.loads(result['eigenvalues']), [[exponent, 0.0]])
+                    self.assertEqual(result['dominant_mode_performance']['relative_residual'], 1e-10)
+            self.scope['get_islands_info'].return_value = (2, [1, 2])
+            compute.reset_mock()
+            self.assertEqual(self.calculate()['status'], 'islanding')
+            compute.assert_not_called()
+        self.scope['run_small_signal_emt_analysis'].assert_not_called()
+
+    def test_native_topology_rejection_still_prevents_modes(self):
+        self.vge.power_flow.return_value.converged=True
+        self.scope['get_buses_with_few_connections'].return_value=[self.grid.buses[0]]
+        self.scope['run_small_signal_emt_analysis'].side_effect=self.scope['EmtTopologyError']('floating')
+        result=self.calculate()
+        self.assertEqual(result['status'],'emt_topology_error')
+        self.assertEqual(result['n_islands'],1)
+        self.scope['run_small_signal_eigenvalues'].assert_not_called()
         self.assert_network_preserved()
 
 

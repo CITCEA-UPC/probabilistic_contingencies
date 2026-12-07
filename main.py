@@ -243,7 +243,7 @@ def _measure_stage(metrics, name):
         metrics[name] += perf_counter() - started
 
 
-def process_selected_contingencies(ids, batch_size):
+def process_selected_contingencies(ids, batch_size, pilot_dominant=False):
     """Envia tasques, desa lots i imprimeix mesures del mestre sense tocar la BD."""
     started = perf_counter()
     metrics = dict(selected=len(ids), submitted=0, committed=0, committed_batches=0,
@@ -256,7 +256,8 @@ def process_selected_contingencies(ids, batch_size):
         futures = []
         with _measure_stage(metrics, "submit_s"):
             for definition in definitions:
-                futures.append(process_contingency_task(definition))
+                payload = dict(definition, pilot_dominant=True) if pilot_dominant else definition
+                futures.append(process_contingency_task(payload))
                 metrics["submitted"] += 1
         n_ok = 0
         for start in range(0, len(ids), batch_size):
@@ -268,6 +269,12 @@ def process_selected_contingencies(ids, batch_size):
                 storage.save_results(config.DB_FILE, results, expected_ids=ids[start:end])
             metrics["committed"] += len(batch)
             metrics["committed_batches"] += 1
+            for item in results:
+                modal_metrics = item['result'].get('dominant_mode_performance')
+                if modal_metrics is not None:
+                    print('DOMINANT_MODE_PERFORMANCE ' + json.dumps({
+                        'contingency_id': item['contingency_id'], **modal_metrics,
+                    }, sort_keys=True), flush=True)
             n_ok += sum(item["result"].get("status") == contingency.STATUS_OK for item in results)
             compss_delete_object(*batch)
             futures[start:end] = [None] * len(batch)
@@ -336,6 +343,8 @@ def main():
         action="store_true",
         help="Skip risk reports after processing (useful for debugging one case).",
     )
+    parser.add_argument('--pilot-dominant', action='store_true',
+                        help='Use the experimental one-period EMT path and extract one dominant Floquet mode.')
     parser.add_argument(
         "--risk-out",
         default=None,
@@ -362,6 +371,8 @@ def main():
         help="Results per SQLite transaction on the master (default: 256; does not limit task concurrency).",
     )
     args = parser.parse_args()
+    if args.pilot_dominant and (not args.ids or not args.skip_risk or args.preprocess):
+        parser.error('--pilot-dominant requires --ids and --skip-risk and cannot be used with --preprocess')
     if (args.grid or args.reset_db) and (args.ids or args.all or args.pending):
         parser.error("--grid and --reset-db require preprocessing/full pipeline; omit --ids, --all and --pending")
     if args.grid:
@@ -396,7 +407,7 @@ def main():
     if ids:
         print(f"Launching {len(ids)} contingency task(s)...")
 
-        n_ok, n_fail = process_selected_contingencies(ids, args.batch_size)
+        n_ok, n_fail = process_selected_contingencies(ids, args.batch_size, args.pilot_dominant)
         print(f"Done: {len(ids)} contingency(ies) processed "
               f"({n_ok} ok, {n_fail} other).")
     else:

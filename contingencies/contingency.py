@@ -18,7 +18,7 @@ El flux d'una contingència (vegeu ``docs/buses_aislados_emt.md``):
      busos amb menys de 2 connexions actives. El motor EMT rebutja aquests
      terminals; es classifiquen amb ``status='isolated_buses'``, que no
      demostra per si sol aïllament físic ni inestabilitat.
-  3. Power flow balancejat i, només si l’EMT és viable, el trifàsic.
+  3. Power flow balancejat, emprat explícitament com a llavor EMT de l’estudi equilibrat.
      Si no convergeixen, es classifica i s’atura, sense OPF ni canvi d’slack.
   4. Si tot és viable, adjunta els models EMT, executa un transitori curt de
      comprovació numèrica i calcula els autovalors de Floquet dominants. El
@@ -34,6 +34,7 @@ import time
 
 import config
 from contingencies.result_diagnostics import STABLE_MAX_REAL_PART
+from contingencies.transformer_model import get_transformer_pi_model
 
 # Imports de VeraGridEngine per a simulacions
 import VeraGridEngine.api as vge
@@ -52,7 +53,6 @@ from VeraGridEngine.Simulations.SmallSignalStabilityEmt.small_signal_stability_e
 from VeraGridEngine.Templates.Emt.generator_emt_type_template import get_complete_generator_template_emt
 from VeraGridEngine.Templates.Emt.load_RLC_emt_template import get_shunt_rlc_combo_emt_template
 from VeraGridEngine.Templates.Emt.pi_line_emt_template import get_pi_line_emt_template
-from VeraGridEngine.Templates.Emt.transformer_emt_template import get_series_transformer_emt_template
 from VeraGridEngine.Utils.Symbolic.templates_common_functions import set_emt_model
 from VeraGridEngine.Utils.Symbolic.bus_emt_template import get_bus_emt_template
 from VeraGridEngine.Templates.Emt.load_zip_emt_template import get_load_ZIP_emt_template
@@ -72,8 +72,11 @@ import numpy as np
 # Valors possibles de la columna `status` de contingency_results. L'esquema
 # de la taula el gestiona el preprocess (main.py --preprocess, que crea la
 # base de dades); vegeu docs/buses_aislados_emt.md per a la classificació completa.
+STATUS_ISLANDING = "islanding"
+"""La contingència crea múltiples illes; risc acreditat sense càlcul modal."""
+
 STATUS_OK = "ok"
-"""Calculada completament (PF balancejat + PF trifàsic + EMT). `stable` indica el resultat."""
+"""Calculada completament (PF balancejat + EMT + modes). `stable` indica el resultat."""
 
 STATUS_ISOLATED_BUSES = "isolated_buses"
 """El recompte de connexions rebutja algun terminal per a EMT. No prova
@@ -184,8 +187,8 @@ def run_small_signal_emt_analysis(grid, pf_results, pf_results_3):
     """
     Executa una simulació EMT curta (comprovació de salut numèrica).
 
-    L'EMT s'inicialitza a partir de les solucions dels power flows (balancejat
-    i trifàsic), que han d'haver convergit abans de cridar aquesta funció.
+    L'EMT s'inicialitza amb el PF balancejat convergit. pf_results_3 pot ser
+    None per a l'estudi equilibrat; si es proporciona un PF3, ha de ser convergit.
 
     ATENCIÓ: el driver EMT només simula els grups d'esdeveniments declarats a
     `grid.emt_events_groups` i, si no n'hi ha cap, no fa cap pas temporal i
@@ -204,7 +207,7 @@ def run_small_signal_emt_analysis(grid, pf_results, pf_results_3):
         grid: MultiCircuit amb la contingència aplicada i els models EMT
               adjunts (vegeu `attach_emt_models`).
         pf_results: Resultats del power flow balancejat (han d'haver convergit).
-        pf_results_3: Resultats del power flow trifàsic (han d'haver convergit).
+        pf_results_3: PF trifàsic convergit opcional; None per a l’estudi equilibrat.
 
     Returns:
         dict: {"emt_ok": bool, "error": bool}; `emt_ok` indica que almenys un
@@ -368,7 +371,7 @@ def attach_emt_models(grid):
       - Busos: template de bus trifàsic (sempre, per tenir les tensions).
       - Línies: PI-equivalent trifàsic sense neutre.
       - Generadors: template complet de generador convencional.
-      - Transformadors 2D: transformador sèrie amb les seves R, X i tap.
+      - Transformadors 2D: equivalent pi amb R/X, G/B, tap i taps virtuals.
       - Càrregues: RLC en estrella flotant (R sempre, L només si Q != 0).
       - Shunts: ZIP configurat com a impedància constant reactiva (vegeu
         `_set_constant_impedance_reactive_zip_coefficients`).
@@ -395,10 +398,7 @@ def attach_emt_models(grid):
 
     for trafo in grid.transformers2w:
         if trafo.active:
-            model = get_series_transformer_emt_template(
-                vf=grid.var_factory, name=f"{trafo.name}",
-                r=trafo.R, x=trafo.X, tap_module=trafo.tap_module,
-            ).block
+            model = get_transformer_pi_model(grid, trafo)
             set_emt_model(device=trafo, model=model, var_factory=grid.var_factory)
 
     for load in grid.loads:
@@ -455,16 +455,11 @@ def calculate_contingency(contingency):
     Flux d'execució:
       1. Carrega el grid i aplica la contingència (desactiva línies,
          generadors i transformadors indicats).
-      2. Classifica la topologia post-contingència: compta les illes i
-         detecta els busos amb menys de 2 connexions actives que el motor
-         EMT rebutja. Es classifiquen sense afirmar singularitat matemàtica
-         ni aïllament físic; el nombre d’illes es desa separadament.
-      3. Executa el power flow balancejat i, només si l'EMT és viable, el
-         trifàsic (amb try/except per un bug conegut del motor a
-         apply_from_island). Si algun no convergeix, no s'executa l'EMT
-         perquè s'inicialitzaria amb una solució no física (criteri seguit
-         per tots els exemples EMT del motor).
-      4. Si la topologia és vàlida i els power flows han convergit, adjunta
+      2. Compta les illes i registra terminals amb poques connexions com
+         a diagnòstic. El constructor EMT decideix si el model és admissible.
+      3. Executa el power flow balancejat. Si no convergeix, no s'executa
+         l'EMT. L'estudi equilibrat no exigeix dades de seqüència del PF3.
+      4. Si la topologia és vàlida i el power flow ha convergit, adjunta
          els models EMT, executa un transitori curt de comprovació numèrica
          (declarant un grup d'esdeveniments, sense el qual el driver EMT no
          simula res) i calcula els autovalors de Floquet. `stable` és cert
@@ -531,38 +526,40 @@ def calculate_contingency(contingency):
             "opf_converged": None,
         }
 
-    # Cas 1: terminals rebutjats pel recompte de connexions del motor EMT
-    # (EmtTopologyError "Floating bus phases detected"). Es classifica i
-    # s'ometen el PF trifàsic i l'EMT; no es compta com a error del procés.
-    # A més, evitar el PF trifàsic en xarxes amb illes esquiva un bug del
-    # motor (IndexError a apply_from_island, vegeu STATUS_PF3_ERROR).
-    if isolated_bus_names:
-        return make_result(STATUS_ISOLATED_BUSES)
+    # Múltiples illes ja són un criteri de risc; evitar EMT/modal innecessaris.
+    if n_islands > 1:
+        return make_result(STATUS_ISLANDING)
+
+    # El recompte es desa només com a diagnòstic. Un terminal PI capacitiu
+    # pot ser vàlid amb una sola connexió; el constructor EMT comprova les
+    # fases i la suficiència del model abans de simular.
 
     # Cas 2: no convergeix el punt de funcionament post-contingència.
     # No s’intenta recuperar-lo amb redespatx ni amb un altre bus slack.
     if not pf_results.converged:
         return make_result(STATUS_PF_NOT_CONVERGED)
 
-    # Cas 3: power flow trifàsic (només quan hi ha oportunitat de fer EMT,
-    # perquè l'EMT s'inicialitza des d'aquesta solució). Es captura qualsevol
-    # excepció: el motor té un bug conegut al mapatge de resultats per illes
-    # que llença IndexError quan la mida dels arrays de branca no és
-    # múltiple de 4 (p. ex. una illa amb 7 branques: Sf = 7x3 = 21).
-    try:
-        pf_results_3 = vge.power_flow3ph(grid)
-    except Exception as exc:
-        return make_result(
-            STATUS_PF3_ERROR,
-            errors=True,
-            error_message=f"{type(exc).__name__}: {exc}",
-        )
+    # Estudi d'outages equilibrats: inicialització EMT des del PF balancejat.
+    # No executem PF3 ni inventem dades de seqüència absents. És una selecció
+    # explícita de model, igual que al validador del cas base, no un fallback.
+    pf_results_3 = None
 
-    if not pf_results_3.converged:
-        return make_result(STATUS_PF3_NOT_CONVERGED)
-
-    # Cas 4: topologia vàlida i power flows convergits: executar l'EMT.
     attach_emt_models(grid)
+    if contingency.get('pilot_dominant', False):
+        from contingencies.dominant_mode import compute_dominant_mode
+
+        try:
+            eigenvalues, modal_metrics = compute_dominant_mode(grid, pf_results, STEPS_PER_PERIOD)
+        except EmtTopologyError as exc:
+            return make_result(STATUS_EMT_TOPOLOGY_ERROR, errors=True, error_message=str(exc))
+        except Exception as exc:
+            return make_result(STATUS_SMALL_SIGNAL_ERROR, errors=True,
+                               error_message=f'{type(exc).__name__}: {exc}')
+        grows = np.max(eigenvalues.real) > STABLE_MAX_REAL_PART
+        result = make_result(STATUS_OK if grows else 'modal_dominant_unresolved', eigenvalues=eigenvalues)
+        result['dominant_mode_performance'] = modal_metrics
+        return result
+
     try:
         emt_results = run_small_signal_emt_analysis(grid, pf_results, pf_results_3)
     except EmtTopologyError as exc:
