@@ -40,7 +40,7 @@ inherited classifications and excludes unresolved cases from the numerator.
 \small
 \begin{tabularx}{\linewidth}{@{}l*{7}{>{\raggedleft\arraybackslash}X}@{}}
 \toprule
-Level & Cases & Direct failures & Inherited failures & Stable & Unresolved & Missing & Coverage \\
+Level & Cases & Direct failures & Screened failures & Stable & Unresolved & Missing & Coverage \\
 \midrule
 $outcomes
 \bottomrule
@@ -49,6 +49,9 @@ $outcomes
 $screening_note
 
 \reportsection{Recorded reasons}
+For a screened failure, the reason describes the N--1 result that triggered
+screening. The N--2 column counts the pairs assigned that reason by the
+policy. Direct checks of double outages are recorded separately.
 \begingroup\small
 \begin{longtable}{@{}p{0.20\linewidth}p{0.49\linewidth}rr@{}}
 \toprule

@@ -55,6 +55,7 @@ import os
 from pathlib import Path
 import sqlite3
 import sys
+from tempfile import mkdtemp
 from time import perf_counter
 
 # local_exec.sh força els dummies per depurar en un únic procés, fins i tot
@@ -423,10 +424,16 @@ def main():
         default=None,
         help="Risk report folder (default: outputs/plots/risk_analysis/<database name>).",
     )
-    parser.add_argument(
+    census_options = parser.add_mutually_exclusive_group()
+    census_options.add_argument(
         "--static-census-out",
         type=Path,
         help="Also evaluate the complete catalogue directly with static checks and write the rankings to this folder.",
+    )
+    census_options.add_argument(
+        "--skip-static-census",
+        action="store_true",
+        help="Skip the direct static census and rankings in a full local run.",
     )
     parser.add_argument('--failure-rates', help='Optional element weights for an additional weighted N-2 report.')
     parser.add_argument(
@@ -484,6 +491,14 @@ def main():
     if args.reset_db:
         config.CLEAR_DB_ON_START = True
 
+    if not (args.preprocess or args.skip_risk):
+        from risk_analysis import check_report_latex
+
+        try:
+            check_report_latex()
+        except RuntimeError as exc:
+            parser.error(str(exc))
+
     # --preprocess: NOMÉS genera la BD i surt.
     if args.preprocess:
         run_preprocess()
@@ -491,7 +506,8 @@ def main():
 
     # Pipeline complet per defecte (sense cap flag de selecció): genera la BD
     # i després processa les contingències.
-    if not (args.ids or args.all or args.pending):
+    fresh_run = not (args.ids or args.all or args.pending)
+    if fresh_run:
         run_preprocess()
 
     if not os.path.exists(config.DB_FILE):
@@ -541,11 +557,20 @@ def main():
         finally:
             print("RISK_PERFORMANCE " + json.dumps(report_metrics, sort_keys=True), flush=True)
 
-    if args.static_census_out is not None:
+    census = args.static_census_out
+    if (census is None and fresh_run and not (args.skip_risk or args.skip_static_census)
+            and os.environ.get("CONTINGENCIES_LOCAL") == "1"):
+        from risk_analysis import report_directory
+
+        report_out = report_directory(config.DB_FILE, args.risk_out)
+        census = report_out / "static_census"
+        if census.exists():
+            census = Path(mkdtemp(prefix="static_census_", dir=report_out))
+
+    if census is not None:
         from validation.plot_criticality import plot, write_total_ranking
         from validation.static_census import run_census
 
-        census = args.static_census_out
         print(f"Running direct static census for the complete catalogue in {census}.", flush=True)
         run_census(config.DB_FILE, census)
         write_total_ranking(census, census / "ranking.svg")

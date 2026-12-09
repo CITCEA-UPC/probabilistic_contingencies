@@ -144,8 +144,10 @@ BD originals:
 - RAW118: stability_analysis/stability_analysis/data/raw/IEEE118busNREL.raw.
 
 Sense selecció, main regenera i després calcula i genera informes de risc.
-L'opció `--static-census-out DIR` afegeix el cens directe de tot el catàleg
-i els dos rànquings SVG a la mateixa comanda local o PyCOMPSs.
+Una execució local completa inclou per defecte el cens directe i els rànquings
+SVG. Es pot ometre amb `--skip-static-census`. Al BSC i en represes, es pot
+afegir amb `--static-census-out DIR`. Abans de calcular, els runs amb
+informe comproven que pdfLaTeX pot carregar els paquets i les fonts del report.
 --grid/--db seleccionen xarxa/BD; --reset-db força esborrat.
 --ids, --pending, --all NO regeneren; --skip-risk omet informes.
 config.py encara9 i CLEAR_DB_ON_START=True: no executar sense flags per
@@ -187,7 +189,8 @@ Censos directes dependents de l'èxit dels pipelines: 49930057 (9)
 i 49930058 (118).
 Cadascun verifica la BD i els informes nous abans d'executar el cens
 complet i generar el rànquing i la figura d'interaccions en SVG.
-Revisar els quatre estats de Slurm, els resums i els lliurables quan acabin.
+Els quatre jobs s'han cancel·lat a petició de l'usuari abans d'arrencar.
+Slurm confirma `CANCELLED` i 0 s d'execució per a tots quatre.
 
 ## Criticitat directa per nivell
 

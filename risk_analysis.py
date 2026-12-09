@@ -25,14 +25,16 @@ from contingencies.result_diagnostics import INHERITED_FAILURES, STABLE_MAX_REAL
 
 from contingencies.paths import PLOTS_DIR
 TYPE_LABEL = {"line": "Line", "transformer": "Trafo", "generator": "Gen"}
+REPORT_TEMPLATE = Path(__file__).parent / "contingencies" / "risk_report.tex"
 INHERITED_REASONS = frozenset(INHERITED_FAILURES.values())
 REASON_LABELS = {
     "islanding": "Islanding",
-    "islanding_inferred": "Inherited islanding",
+    "islanding_inferred": "Islanding in a single outage",
     "pf_not_converged": "Power flow nonconvergence",
-    "n2_inherited_pf_not_converged": "Inherited power flow nonconvergence",
+    "n2_inherited_pf_not_converged": "Power flow nonconvergence in a single outage",
+    "n2_inherited_pf3_not_converged": "Three-phase power flow nonconvergence in a single outage",
     "modal_instability": "Growing Floquet mode",
-    "n2_inherited_modal_instability": "Inherited modal failure",
+    "n2_inherited_modal_instability": "Growing Floquet mode in a single outage",
     "n2_n1_unresolved": "Unresolved single outage",
     "modal_dominant_unresolved": "Inconclusive dominant mode",
     "emt_health_unresolved": "Unresolved EMT validation",
@@ -277,6 +279,33 @@ def risk_interval(lower, upper):
     return latex_text(f"{lower:.1%}") + "--" + latex_text(f"{upper:.1%}")
 
 
+def compile_latex(source):
+    try:
+        completed = subprocess.run(
+            ["pdflatex", "-interaction=nonstopmode", "-halt-on-error", "-no-shell-escape", source.name],
+            cwd=source.parent, capture_output=True, text=True, errors="replace", check=False,
+        )
+    except FileNotFoundError as exc:
+        raise RuntimeError("Install pdfLaTeX to build the contingency risk report.") from exc
+    if completed.returncode:
+        error = "\n".join((completed.stdout + completed.stderr).splitlines()[-18:])
+        raise RuntimeError(f"Could not compile the LaTeX risk report:\n{error}")
+
+
+def check_report_latex():
+    """Test the report's LaTeX packages and fonts before starting calculations."""
+    preamble = REPORT_TEMPLATE.read_text(encoding="utf-8").split(r"\begin{document}", 1)[0]
+    with TemporaryDirectory(prefix="risk_report_preflight_") as temp:
+        source = Path(temp) / "risk_report_check.tex"
+        source.write_text(preamble + r"""
+\begin{document}
+\textbf{Contingency risk report}\par
+\texttt{risk\_report.pdf}
+\end{document}
+""", encoding="utf-8")
+        compile_latex(source)
+
+
 def save_risk_report(path, grid_name, summary, results, metadata, data_files):
     """Build the English PDF and keep its self-contained LaTeX source."""
     levels = summary["coverage_by_level"]
@@ -288,7 +317,7 @@ def save_risk_report(path, grid_name, summary, results, metadata, data_files):
         coverage = f"{record['coverage']:.1%}" if record["coverage"] is not None else "---"
         outcomes.append([level.replace("-", "--"), *counts, latex_text(coverage)])
         for reason, count in record["failure_reasons"].items():
-            category = "Inherited failure" if set(reason.split("+")) <= INHERITED_REASONS else "Direct failure"
+            category = "Screened failure" if set(reason.split("+")) <= INHERITED_REASONS else "Direct failure"
             grouped_reasons[category, reason][level] += count
         for reason, count in record["unresolved_reasons"].items():
             grouped_reasons["Unresolved", reason][level] += count
@@ -342,8 +371,7 @@ def save_risk_report(path, grid_name, summary, results, metadata, data_files):
                      "weight overrides. Other companion outages use unit weight.")
     counting = ("each simultaneous N--2 pair once" if summary["n2_counting"] == "unique" else
                 "N--2 rows in the historical row-counting mode")
-    template_path = Path(__file__).parent / "contingencies" / "risk_report.tex"
-    template = Template(template_path.read_text(encoding="utf-8"))
+    template = Template(REPORT_TEMPLATE.read_text(encoding="utf-8"))
     report = template.substitute(
         network=latex_text(grid_name), total=f"{total:,}",
         resolved=f"{total - summary['diagnoses'].get('unknown', 0):,}", components=f"{len(results):,}",
@@ -358,18 +386,13 @@ def save_risk_report(path, grid_name, summary, results, metadata, data_files):
         build = Path(temp)
         source = build / "risk_report.tex"
         source.write_text(report, encoding="utf-8")
-        try:
-            completed = subprocess.run(
-                ["pdflatex", "-interaction=nonstopmode", "-halt-on-error", "-no-shell-escape", source.name],
-                cwd=build, capture_output=True, text=True, errors="replace", check=False,
-            )
-        except FileNotFoundError as exc:
-            raise RuntimeError("Install pdfLaTeX to build the contingency risk report.") from exc
-        if completed.returncode:
-            error = "\n".join((completed.stdout + completed.stderr).splitlines()[-18:])
-            raise RuntimeError(f"Could not compile the LaTeX risk report:\n{error}")
+        compile_latex(source)
         source.replace(path.with_suffix(".tex"))
         (build / path.name).replace(path)
+
+
+def report_directory(db_file, out_dir=None):
+    return Path(out_dir) if out_dir else PLOTS_DIR / "risk_analysis" / Path(db_file).resolve().stem
 
 
 def run_analysis(db_file, out_dir=None, n2_counting="unique", *, failure_rates=None, grid_path=None):
@@ -393,7 +416,7 @@ def run_analysis(db_file, out_dir=None, n2_counting="unique", *, failure_rates=N
         metadata = element_metadata(vge.open_file(str(Path(grid_path).expanduser().resolve(strict=True))))
         if set(elements) - metadata.keys():
             raise ValueError('The supplied grid does not contain every element in the catalogue')
-    out = Path(out_dir) if out_dir else PLOTS_DIR / "risk_analysis" / db.stem
+    out = report_directory(db, out_dir)
     out.mkdir(parents=True, exist_ok=True)
     prefix = "_".join(catalogue_grid.stem.split())
     data_files = {

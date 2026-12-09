@@ -124,6 +124,27 @@ class PipelineTests(unittest.TestCase):
         ranking.assert_called_once_with(output, output / 'ranking.svg')
         interactions.assert_called_once_with(output, output / 'interactions.svg', top=8)
 
+    def test_fresh_local_run_includes_the_static_census_by_default(self):
+        output = Path(self.tmp.name) / 'risk'
+        with patch.dict('os.environ', {'CONTINGENCIES_LOCAL': '1'}), \
+             patch('validation.static_census.run_census') as census, \
+             patch('validation.plot_criticality.write_total_ranking'), \
+             patch('validation.plot_criticality.plot'):
+            self.run_main(['--risk-out', str(output)], [])
+            census.assert_called_once_with(str(self.db), output / 'static_census')
+            self.run_main(['--risk-out', str(output), '--skip-static-census'], [])
+            census.assert_called_once()
+
+    def test_latex_preflight_failure_stops_before_preprocessing(self):
+        with patch.object(sys, 'argv', ['main.py']), \
+             patch.object(risk_analysis, 'check_report_latex', side_effect=RuntimeError('test failure')), \
+             patch.object(self.pipeline, 'run_preprocess') as preprocess, \
+             contextlib.redirect_stderr(io.StringIO()) as stderr:
+            with self.assertRaises(SystemExit):
+                self.pipeline.main()
+        preprocess.assert_not_called()
+        self.assertIn('test failure', stderr.getvalue())
+
     def test_failed_synchronization_never_reports(self):
         report = Mock()
         with self.assertRaises(RuntimeError):
