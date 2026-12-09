@@ -1,0 +1,41 @@
+% Adapted from alexusgracia/citcea_slides (20ed061).
+\usetheme[width=2cm]{PaloAlto}
+\usepackage{amsmath,amssymb,booktabs,graphicx,tikz}
+\usetikzlibrary{arrows.meta,positioning,babel}
+\definecolor{citcea_blue}{RGB}{0,71,171}
+
+% --- Beamer CITCEA-UPC customization ---
+\setbeamercolor{logo}{bg=white}
+\usecolortheme[named=citcea_blue]{structure}
+\setbeamertemplate{caption}[numbered]
+
+\makeatletter
+\beamer@headheight=1.5\baselineskip
+\makeatother
+
+\logo{%
+    \includegraphics[height=0.3cm]{images/logo_citcea_upc.png}%
+}
+
+\setbeamertemplate{section in toc}{\hspace*{1em}\inserttocsection}
+\setbeamertemplate{subsection in toc}{\hspace*{2em}\inserttocsubsection}
+\setbeamertemplate{section in toc}[sections numbered]
+\setbeamertemplate{subsection in toc}
+{\leavevmode\leftskip=2em\rlap{\hskip-2em$\quad$\inserttocsectionnumber.\inserttocsubsectionnumber}$\quad$\inserttocsubsection\par}
+
+\addtobeamertemplate{footline}{%
+    \usebeamercolor[fg]{author in sidebar}
+    \vskip-1cm\hskip10pt
+    \insertframenumber\,/\,\inserttotalframenumber\kern1em\vskip2pt%
+}
+
+\newlength\secinsidebarindent
+\setlength\secinsidebarindent{10pt}
+
+\setbeamertemplate{itemize item}{\scriptsize\raise1.25pt\hbox{\donotcoloroutermaths$\blacktriangleright$}}
+\setbeamertemplate{itemize subitem}{\tiny\raise1.5pt\hbox{\donotcoloroutermaths$\blacktriangleright$}}
+\setbeamertemplate{itemize subsubitem}{\tiny\raise1.5pt\hbox{\donotcoloroutermaths$\blacktriangleright$}}
+\setbeamertemplate{enumerate item}{\insertenumlabel.}
+\setbeamertemplate{enumerate subitem}{\insertenumlabel.\insertsubenumlabel}
+\setbeamertemplate{enumerate subsubitem}{\insertenumlabel.\insertsubenumlabel.\insertsubsubenumlabel}
+\setbeamertemplate{enumerate mini template}{\insertenumlabel}

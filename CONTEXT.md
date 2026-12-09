@@ -1,16 +1,64 @@
 # Context del projecte
 
-Actualitzat el 7 de desembre de 2026. Llegir abans de treballar.
+Actualitzat el 9 de desembre de 2026. Llegir abans de treballar.
 Revalidar Git, Slurm i BD: els estats següents són una fotografia.
 Les instruccions actuals de l’usuari prevalen. Actualitzar les seccions,
 no acumular un diari cronològic.
 
 ## Objectiu i decisions vigents
 
-Consolidar el càlcul EMT/modal amb IEEE9, obtenir resultats IEEE118 i després
-escriure un paper conjunt power systems/HPC. El 118 és el cas principal del
-paper; el 9 serveix per depurar i validar. El cas base i tres contingències
-N−1 del 118 tenen referències numèriques. Encara no hi ha escalabilitat multinode demostrada.
+Objectiu del projecte: executar una xarxa compatible de qualsevol mida
+passada com a fitxer i obtenir l'índex de risc i la cobertura per element.
+IEEE9 és la prova petita per depurar i validar. IEEE118 és el cas d'estudi
+del paper conjunt power systems/HPC. Cap dels dos defineix la mida,
+els noms dels busos o els IDs que admet el pipeline principal.
+
+Acabar un sol manuscrit amb el 118: cobertura i poda del catàleg,
+intervals de vulnerabilitat i comparació controlada entre nodes amb
+el planificador natiu de PyCOMPSs. El solapament de fases N−1/N−2,
+la planificació pròpia i l'extensió a N−3 o xarxes més grans queden
+com a possibles treballs posteriors.
+
+L'entrada genèrica és `--grid` i la sortida principal és
+`<xarxa>_risk_index.csv`. Els altres fitxers de dades de l'informe són
+`<xarxa>_scenarios.csv` i `<xarxa>_summary.json`.
+La fase d'informes compila automàticament `risk_report.tex` en anglès
+amb pdfLaTeX, conserva `risk_report.pdf` i genera gràfics `risk_*.svg`.
+S'enumeren línies, generadors i transformadors de dos debanats. El catàleg
+desa el nom i codi de la xarxa per element. Per a BD antigues, passar el
+fitxer original a `risk_analysis.py --grid` per recuperar-los sense recalcular.
+L'índex principal és la fracció de fallades entre els casos que
+inclouen el tall de l'element, amb N−1 i N−2 separats i límits pels no
+resolts. `--failure-rates` amb un CSV `type,index,failure_rate` afegeix
+un resum N−2 ponderat sense alterar la fracció principal. Cada parella
+rep el pes del company de tall, amb pes unitari si falta una entrada.
+L'entorn s'instal·la amb `requirements.txt` des de l'arrel.
+Validar xarxes més grans o diferents després de tancar el paper. El filtre
+redueix simulacions cares, però encara s'enumeren les combinacions N−2.
+Conservar els límits i la cobertura quan hi hagi casos no resolts.
+Per decisió de l'usuari, el paper i els càlculs del 118 fan servir només
+el RAW original `IEEE118busNREL.raw` de 50 Hz, sense canviar-ne el
+despatx, el bus de referència, la freqüència o la resta de dades.
+La freqüència de 50 Hz ja és a la primera incorporació del RAW
+`IEEE118busNREL.raw` (`a8c1c9f`) i a la seva línia similar de fitxers REE
+des del commit `2d064df`. No s'ha convertit durant aquest projecte.
+L'arxiu de la Universitat de Washington documenta l'origen històric
+del sistema IEEE118. Peña et al. (DOI 10.1109/TPWRS.2017.2695963)
+descriu el NREL-118 publicat, però no està establerta l'equivalència
+del nostre RAW amb aquell model. El manuscrit identifica el fitxer
+exacte i la freqüència que consta a la capçalera.
+Rossi et al., *Data generation for stability studies of power systems
+with high penetration of inverter-based resources* (DOI
+10.1016/j.ijepes.2026.111931, PII S014206152600373X) és l'antecedent del
+grup sobre mostreig de punts de treball i control amb PyCOMPSs. El
+manuscrit el cita com a treball relacionat. L'article i els fitxers
+públics consultats no documenten la freqüència ni acrediten que hagin
+utilitzat exactament el nostre RAW.
+
+El cas base i tres contingències N−1 del 118 tenen referències numèriques.
+El pilot multinode de 16 casos mostra una acceleració de 1,92× en passar
+d'un node a dos. El benchmark final de 32 casos, amb tres repeticions
+per configuració, dona 1,96× i 97,9% d'eficiència.
 
 - Català, eficiència i autonomia; pocs fitxers i experiments justificats.
   Prioritzar casos per ID de les BD originals, sense còpies innecessàries.
@@ -19,6 +67,19 @@ N−1 del 118 tenen referències numèriques. Encara no hi ha escalabilitat mult
   o afegir dispositius físics per fer convergir el model.
 - PF observat no convergit i múltiples illes són risc. Excepcions sense
   PF mesurat i modes no resolts són desconegut, no inestabilitat demostrada.
+- `--n2-conditioned` avalua i desa N−1 abans de seleccionar N−2. Si un
+  tall simple falla, el doble tall que l'inclou es classifica com a fallada
+  heretada, sense simular. Es conserva el motiu (illes, PF o modes) i l'ID
+  original. Cada parella representa la configuració amb tots dos
+  elements fora de servei. Les seqüències ordenades, amb estat intermedi
+  i temps entre talls, queden fora de l'estudi. El paper explicita que
+  una parella hereta la fallada encara que l'altre N−1 passi l'avaluació.
+  Si hi ha un N−1 no resolt i no consta cap fallada que es pugui
+  heretar, el doble tall és `n2_n1_unresolved`. La causa del N−1 s'investiga
+  per separar les limitacions de VeraGrid i els problemes del sistema. Un cas amb
+  illes es resol abans del PF, també quan s'executa directament per ID.
+  Si el transitori EMT no supera el control numèric, es desa
+  `emt_health_unresolved` i s'evita el càlcul modal.
 - Preservar docs/, bug/, canvis VSCode de l’usuari i format IEEE del paper.
   stability_analysis és un altre estudi: només en fem servir el RAW.
 - Actualitzar `paper/slides/` i el guió només quan l’usuari ho demani explícitament.
@@ -83,13 +144,325 @@ BD originals:
 - RAW118: stability_analysis/stability_analysis/data/raw/IEEE118busNREL.raw.
 
 Sense selecció, main regenera i després calcula i genera informes de risc.
+L'opció `--static-census-out DIR` afegeix el cens directe de tot el catàleg
+i els dos rànquings SVG a la mateixa comanda local o PyCOMPSs.
 --grid/--db seleccionen xarxa/BD; --reset-db força esborrat.
 --ids, --pending, --all NO regeneren; --skip-risk omet informes.
 config.py encara9 i CLEAR_DB_ON_START=True: no executar sense flags per
 reprendre resultats. --batch-size256 és mida de transacció, no concurrència.
 Només el mestre accedeix a SQLite; workers calculen.
 
+La comanda completa del README fa preprocess, cribratge N−1 amb
+`--pilot-dominant`, poda amb `--n2-conditioned` i informes de risc en un
+sol job. Usa un directori nou per a la BD, els logs i la cau. El mode
+dominant és optatiu i només s'aplica al N−1 del catàleg condicionat.
+Un mode no creixent queda no resolt. Els N−2 elegibles segueixen
+el càlcul modal estàndard. Represa amb `--pending` i la mateixa BD.
+75 tests locals passats. Preprocess temporal del RAW118 verificat:
+239 N−1, 28.441 N−2 i 239 elements. Prova completa IEEE9 a gp_debug,
+job 49895718, a `outputs/validation/ieee9_full_dominant_nQuXtbpX/`.
+Completat en 42m23s (sortida 0). BD i informes verificats amb 78
+casos i 12 elements. N−1: 3 illes i 9 no resolts (8 ARPACK no
+convergit i 1 rebuig de la inicialització periòdica). N−2: 30
+hereten illes i 36 queden no resolts; zero simulacions N−2.
+La prova confirma el flux complet de la comanda. El mode dominant
+del paper ha funcionat al 118 i té cobertura limitada en aquest 9.
+El primer intent 49895671 va fallar abans de crear la BD perquè
+enqueue_compss va dividir el camí amb espais; la prova usa l'IEEE9 per
+defecte. El camí RAW118 del README passa sense espais.
+
+Reproducció completa del 118 amb una comanda: job 49919786 a gp_bsccs,
+1 node, límit 12 h, 16 slots de worker, CU=4, un fil natiu i motor
+11ce9bd95. BD, informes i logs independents a
+`outputs/validation/ieee118_full_h22FYZPk/`. Cancel·lat per decisió de l'usuari abans d'arrencar. Es prioritza
+el cens directe de criticitat N−1 i N−2 del job 49920686.
+
+Reproducció integral des de zero demanada el 9/12. Dues BD noves i
+informes a `outputs/validation/end_to_end_TGvb6IIs/{ieee9,ieee118}/`.
+Tots a gp_bsccs, motor 11ce9bd95, 16 slots per node, CU=4, un fil natiu.
+IEEE9: 49929528, 1 node i 8 h, modal estàndard i poda N−2.
+IEEE118: 49929530, 2 nodes i 12 h, RAW original, pilot dominant N−1 i
+poda N−2. Tots dos generen el resum de risc PDF, CSV, JSON i gràfics SVG.
+Censos directes dependents de l'èxit dels pipelines: 49930057 (9)
+i 49930058 (118).
+Cadascun verifica la BD i els informes nous abans d'executar el cens
+complet i generar el rànquing i la figura d'interaccions en SVG.
+Revisar els quatre estats de Slurm, els resums i els lliurables quan acabin.
+
+## Criticitat directa per nivell
+
+L'usuari vol distingir els elements crítics en N−1 dels que ho són
+en N−2. El 100% heretat del paper és un resultat del cribratge, amb
+poc poder per discriminar els components del 118. La nova fase avalua
+separadament els 239 N−1 i els 28.441 N−2 del RAW original, sense
+assignar-los el diagnòstic de l'antecedent i sense canviar les dades.
+
+`validation/static_census.py` llegeix el checkpoint en mode readonly.
+Desa topologia, demanda fora de l'illa de referència, PF equilibrat,
+límits de tensió i límits de càrrega de branca quan són disponibles.
+Compara les violacions de tensió amb les del cas base. Genera
+`cases.csv`, `elements_n1.csv`, `elements_n2.csv` i `summary.json`.
+La demanda fora de referència no equival a demanda no servida. Al RAW
+118 no hi ha cap límit tèrmic positiu entre les 186 branques del model
+i el cas base ja té una violació de tensió al bus 38. El cens estàtic
+deixa l'estabilitat EMT/Floquet pendent.
+
+Pilot a gp_debug 49920630 completat en 23 s, 33 casos i 7,67 s de
+càlcul. 25/29 N−2 amb flux convergit i almenys una violació de tensió,
+2 illes i 2 PF no convergit. Mostra de validació, no extrapolar la
+classificació al catàleg. Fitxers a
+`outputs/validation/ieee118_static_pilot_gpmTjASZ/`.
+Quatre controls amb la comparació final contra el cas base verificats.
+La comprovació directa dels nou N−1 amb illes troba demanda nominal
+fora de l'illa de referència només en tres talls: 110_112_1 (25 MW),
+12_117_1 (21,23 MW) i 85_86_1 (21 MW). El manuscrit presenta el
+contrast com a demanda separada. El màxim exponent N−1 correspon
+a 55_56_1 (+91,30 s⁻¹), seguit del trafo 65_66_1 (+35,19 s⁻¹).
+Aquests dos ordres mesuren impactes diferents.
+
+Cens complet 49920686 a gp_bsccs, 1 node, motor 11ce9bd95, 57m45s
+i sortida 0. Fitxers a `outputs/validation/ieee118_static_full_mt0u6tFp/`.
+Verificats els 239 N−1 i les 28.441 parelles úniques N−2. Amb criteri
+relatiu al base, N−1: 207 passen, 22 noves violacions de tensió, 9 illes,
+1 PF no convergit. N−2: 21.185 passen, 4.794 noves violacions, 2.180 illes
+i 282 PF no convergits. Cap diagnòstic estàtic no resolt. Entre les 21.321
+parelles en què tots dos talls simples passen els controls estàtics,
+296 presenten problemes directes (70 illes, 3 PF i 223 tensions).
+
+`ranking.csv`, `ranking.svg` i `interactions.svg` desats al cens. Hi ha
+12 components empatats amb 239/239 problemes. Entre els que passen
+en N−1, les línies 70–71 i 71–72 encapçalen l'índex amb 78/239 (32,6%).
+Limitant la comparació a companys que també passen els controls N−1,
+cadascuna té 46/206 (22,3%). El manuscrit recull l'índex, la taula amb
+companys i la figura d'interaccions. La cobertura modal dels N−2 és
+selectiva. Pilot EMT/Floquet a gp_debug amb tres N−2 que passen el cens
+estàtic i tenen els dos N−1 amb criteri estàtic relatiu satisfet.
+Cas 20296 (línies 70–71 i 70–74, job 49927920), 26721 (generador 4_1 i trafo
+63–59, job 49927922) i 26728 (generadors 6_1 i 8_1, job 49927925).
+Els dos últims no tenen cap violació de tensió al PF del cens. Són
+contrastos seleccionats per tipus, sense inferència estadística.
+Validador a 600 passos, un mode, tangent DAE consistent, StructuralCompiled/off
+i sortides independents a `outputs/validation/ieee118_id<ID>/`. Abans
+d'enviar, `fetch origin master` va confirmar que 11ce9bd95 seguia sent
+el HEAD remot de VeraGrid_TenSyGrid. Els tres jobs han completat amb
+sortida 0. Tots tres casos connectats, flux i captura EMT convergits,
+i un mode creixent verificat en cada cas. Exponent, residu relatiu i
+temps Slurm: 20296 +31,91132 s⁻¹, 2,80e-11 i 7m50s; 26721 +31,95585 s⁻¹,
+3,08e-11 i 11m35s; 26728 +29,37597 s⁻¹, 3,02e-10 i 10m06s.
+Tancament escalat d'estats entre 1,47e-5 i 1,56e-5. Els contrastos
+estan incorporats al manuscrit i el PDF compila en 8 pàgines.
+La mostra es va seleccionar per tipus i no dona una taxa modal de N−2.
+
+Primers contrastos directes mentre corria el cens: el parell 240,
+circuits 1–2 i 1–3, forma illes amb 54,14 MW de demanda fora de l'illa
+de referència, tot i que els dos N−1 passaven el criteri estàtic relatiu
+al base. El parell 414, línia 1–2 i generador 4_1, passa les comprovacions
+estàtiques disponibles. Verificar-ne l'estabilitat directament al job
+49921959 a gp_debug, 600 passos, un mode Arnoldi, motor 11ce9bd95, amb
+resultats separats a `outputs/validation/ieee118_id414/20261209T142847Z_1441876/`.
+El 49921959 ha completat en 11m19: xarxa connectada, PF i captura EMT
+convergits i mode creixent +30,90013 s⁻¹ (residu 1,16e-10 i
+tancament escalat 1,38e-5). És un cas que passa els controls estàtics
+disponibles però presenta creixement modal. Són casos d'exemple,
+amb els resultats del cens complet documentats més amunt.
+
+La figura del paper s'ha preparat a `validation/plot_criticality.py`.
+L'opció principal genera barres de fracció total, tram ratllat pels
+casos oberts, diagnòstic N−1 i un CSV per element amb pitjor company.
+El denominador és un N−1 més els 238 N−2. Es compten illes, PF no
+convergit i violacions noves de tensió respecte del base. El pitjor
+company es tria per etapa (illes, PF, tensió) i magnitud dins de la
+mateixa etapa. En empat es compten tots i es mostra un representant,
+amb preferència pels casos en què els dos N−1 passen. La taula conserva
+l'ID, l'impacte i la unitat. Els exponents modals queden fora d'aquest
+índex estàtic.
+
+Des de l'arrel executar `python3 -m validation.plot_criticality --census
+outputs/validation/ieee118_static_full_mt0u6tFp --out /ruta/criticitat.pdf`.
+Amb `--view interactions` es pot recuperar la figura complementària:
+MW separats en N−1 i problemes addicionals entre 207 elements amb N−1
+connectat, PF convergit i sense violacions noves de tensió. Tots dos
+gràfics requereixen el catàleg complet. Denominadors, empats, intervals
+i format PDF/CSV comprovats amb un cas de prova.
+
 ## Resultats de Slurm i punt de represa
+
+49836297 completat en 9 s a `gp_debug`. Topologia dels 239 N−1 del 118
+amb el mateix comptador d'illes del pipeline i motor 11ce9bd95. Hi ha
+9 talls que formen illes (IDs 13,18,114,135,138,173,174,238,239) i 230
+N−1 connectats. Les 9 fallades topològiques impliquen 2.106 N−2 únics
+(7,40% dels 28.441); en resten 26.335 abans de PF i modes. La BD
+original s'ha llegit sense escriure-hi. `ISLANDING_N1` i `TOPOLOGY_CENSUS` a
+`outputs/validation/ieee118_n1_topology_vdEHDrK0/slurm-49836297.out`.
+
+49836328 completat en 36 s a `gp_debug`. Dels 230 N−1 connectats, 229
+superen el PF equilibrat i un no convergeix (ID 104, línia 65–68 circuit
+1, error reportat 16,03). No hi ha excepcions. Afegeix 229 N−2 al filtre
+dels 2.106 que ja queden fora per illes. En total s'eviten 2.335/28.441
+N−2 (8,21%) abans d'EMT i dels modes. Resten 26.106 parelles candidates
+pendents del resultat modal dels N−1; contacte amb VeraGrid pendent.
+`N1_PF_STOP` i `PF_CENSUS` al log
+`outputs/validation/ieee118_n1_topology_vdEHDrK0/pf-49836328.out`.
+
+49836373 a `gp_debug` comprova el pilot modal en set N−1 connectats
+amb PF convergit. Inclou el control ID 1 i sis casos nous (IDs 59 i 117
+línies, 194 i 212 generadors, 232 i 235 transformadors). S'han triat
+per terços d'ID de cada tipus després d'excloure els casos ja provats
+i els N−1 descartats a topologia/PF. No és una mostra aleatòria. Motor
+11ce9bd95, 1 node, worker=8, CU=4, memòria cau d'inicialització separada.
+Còpia de la BD i log a `outputs/validation/ieee118_n1_modal_pilot_zZ6Qti81/`.
+Revisar els set resultats i el residu de cada mode. El pilot detecta
+creixement; els casos amb mode no creixent queden pendents de verificació.
+Completat en 22m19, amb 7/7 resultats desats i modes creixents entre
++31,49 i +35,19 s⁻¹, residu màxim 6,62e-11. L'ID 1 reprodueix l'exponent
+de referència amb una diferència absoluta d'1,51e-10 s⁻¹. Aquests set
+talls, sumats als nou d'illes i a l'ID 104 de PF, permeten saltar 3.910
+N−2 únics segons la regla condicionada (tots amb motor 11ce9bd95).
+
+49837345 completat en 4m08 a `gp_debug`. A l'ID 1, l'operador costa
+121,33 s: 600 avaluacions del jacobià en 117,44 s (96,8%) i 600
+factoritzacions LU en 3,84 s. Mateix motor i model. Exponent
++32,0773457603 s⁻¹, residu 6,61e-11. El pilot 49836373 mostra una
+mediana de 120,62 s per a l'operador i 9,04 s per a Arnoldi.
+`OPERATOR_PROFILE` i `CASE_RESULT` a
+`outputs/validation/ieee118_n1_modal_pilot_zZ6Qti81/profile-49837345.out`.
+Revisió del backend StructuralCompiled: el patró CSC i el buffer numèric
+del jacobià ja es reutilitzen a cada pas. Amb warmup Off, el recorregut
+generat d'AD per colors es fa en Python i emplena aquest buffer. El perfil
+mesura el conjunt d'avaluació i escriptura de coeficients. Si cal un canvi
+de backend o compilació costosa, mantenir el flux validat per al paper i
+deixar aquesta optimització fins que hi hagi una prova petita i controlada.
+
+49838621 completat en 28m36 a `gp_debug` amb nou N−1 connectats i amb PF
+convergit (IDs 44,87,131,189,203,216,231,234,236). Tres casos per tipus,
+triats per quartils d'ID després d'excloure els ja avaluats i els
+descartats a topologia/PF. Mateix motor i configuració que 49836373,
+còpia de la BD i logs a `outputs/validation/ieee118_n1_modal_batch_9NzqWgzT/`.
+Nou N−1 amb mode creixent, entre +27,99 i +33,32 s⁻¹.
+
+BD de producció del 118:
+`outputs/validation/ieee118_n1_checkpoint_Luh6Tx3I/results.db`.
+El job 49861675 ha completat en 5h19m15s i ha desat els 212 N−1 pendents
+(19.034,13 s de processament i 1,64 s de persistència, un 0,009%).
+Medianes de tasca: 316,78 s per a 161 línies, 501,57 s per a 47
+generadors i 276,54 s per a quatre transformadors. El manuscrit
+incorpora aquests temps de producció. Logs a
+`n1_production_9hVfsEUB/` dins del checkpoint. El primer intent
+49839278 havia fallat a l'arrencada del worker COMPSs sense cap resultat.
+
+N−1: 9 illes, 1 PF no convergit, 228 modes creixents (+27,92 a
++91,30 s⁻¹) i 1 no resolt (ID 202, generador 65_1, desequilibri EMT).
+N−2: el llançador local amb `--pending --n2-conditioned` ha registrat
+28.441 fallades heretades (2.106 illes, 229 PF i 26.106 modes) i zero
+N−2 elegibles per a simulació. Els pilots puntuals N−2 són independents.
+Cobertura diagnòstica sota la política: 28.679/28.680 (99,9965%).
+
+Informes finals al subdirectori `risk_analysis/` del checkpoint.
+Els 239 elements tenen noms o codis. Els 238 resolts donen una fracció
+de fallades del 100% a tots dos nivells. Per a 65_1, N−1 és [0%,100%],
+N−2 és 100% i el total és [238/239,1]. L'índex satura a N−2 perquè
+totes les parelles són fallades sota la política d'herència.
+El manuscrit incorpora els recomptes i els resultats de risc. La figura
+`paper/figures/ieee118_screening.pdf` usa els 118 busos i les 186 branques
+actives del RAW original, amb disposició topològica. Els 11 talls destacats
+s'han verificat amb els codis del checkpoint.
+Les fonts de les dues figures del manuscrit són SVG vectorials a
+`paper/figures/`. Latexmk usa CairoSVG per generar els PDF locals que
+llegeix pdfLaTeX. Git només inclou els SVG.
+
+Els identificadors de commits es conserven al protocol i al context
+de reproducció. El manuscrit indica quan s'han usat versions diferents
+del motor entre experiments.
+
+Títol de treball acordat: *Task-Based N–1 and N–2 Contingency Analysis
+for Power System Vulnerability Assessment*.
+
+Alexandre Gràcia-Calvo confirma que el manuscrit actual revisa el seu
+preprint públic arXiv:2512.08465, que mai va enviar a cap revista.
+La introducció identifica la primera versió i els canvis de mètode.
+Els resultats d'OPF i STAMP, el recompte de parelles ordenades i les
+mesures a Nord4 pertanyen a la primera versió.
+
+Amb aprovació d'Alexandre, la bibliografia s'ha reduït de 26 a 18
+entrades, totes citades en ordre d'aparició. STAMP cita l'article
+publicat (10.1109/OAJPE.2026.3726306). S'han incorporat Garcia et al.,
+Lehoucq et al., Ni et al., Kaplunovich i Turitsyn, i Cheah-Mane et al.
+El manuscrit documenta MareNostrum 5 GPP i distingeix les revisions del
+motor dels benchmarks i del càlcul N−1. PDF IEEE recompilat i verificat.
+Després s'ha incorporat Iraola et al., HP2C-DT (2026), com a precedent
+d'escalabilitat COMPSs a MN5 per a la generació de dades d'estabilitat.
+També s'han incorporat Thams et al., Weckesser i Van Cutsem, i Zhou
+et al. per a petit senyal N−k, cribratge dinàmic i probabilitats
+conjuntes. GridPACK i Chen et al. situen el paral·lelisme i el balanç
+de càrrega, i Hoefler i Belli fonamenten el protocol de rendiment.
+El paper diferencia la poda de tasques del speedup amb una càrrega
+fixa. La bibliografia té 25 entrades ordenades per primera aparició.
+
+Rendiment revalidat amb `validation.benchmark_report` i `sacct` per als
+jobs 49831901/49831902: mateixos 14 diagnòstics i motius, els 10 modes
+coincideixen (distància màxima 0), i els temps Slurm són 2.278/1.174 s.
+La persistència suma 0,091/0,086 s. El manuscrit distingeix aquest temps
+de paret del processament (2.237,96/1.133,78 s). En aquest pilot,
+optimitzar SQLite té poc marge. Cada configuració té una sola repetició.
+Per al primer experiment multinode, usar una càrrega fixa amb prou casos
+modals per ocupar els workers de dos nodes. Comparar un i dos nodes
+amb les mateixes opcions i comprovar els resultats abans d'afegir-ne més.
+El protocol de `validation/PERFORMANCE.md` fixa els 16 IDs modals i
+inclou la comanda dels jobs d'un i dos nodes, amb una instantània
+comuna, còpies i memòria cau separades. Sintaxi i arguments validats
+sense enviar els jobs de la cua general. El job 49841639 de diagnòstic,
+a gp_debug, prova el tracing amb un únic N−1 modal (ID 231) i motor
+11ce9bd95. Completat en 4m47. L'exponent +32,00686519360764 s⁻¹
+coincideix amb el de referència amb diferència 8,2e-12 s⁻¹, residu
+3,19e-11 i tancament 1,54e-5. Extrae ha creat els paquets de mestre i
+worker i `compss_gentrace --keep_packages=true` ha generat la traça
+Paraver. Els comptadors PAPI de maquinari no eren disponibles. Logs,
+còpia de la BD i paquets a `outputs/validation/ieee118_trace_check_n8jcFRMG/`.
+El temps amb tracing queda fora del benchmark. Alexandre ha autoritzat
+la parella a gp_bsccs: 49842064 (1 node) i 49842065 (2 nodes), amb 16
+CPU i 16 slots de worker per node, CU=4, 120 min, sense tracing i motor
+11ce9bd95. Mateixos 16 IDs i còpies de la mateixa instantània a
+`outputs/validation/ieee118_multinode_yRrjuF6w/{1node,2node}/`.
+Tots dos pilots van completar 16 casos amb el mateix diagnòstic de mode
+creixent. La diferència màxima d'exponent va ser 2,83e-10 s⁻¹ i el residu
+relatiu màxim 6,66e-10. El temps de processament va baixar de 913,24 a
+475,06 s (1,92×, 96,1% d'eficiència), i el temps Slurm de 1.237 a 547 s.
+Slurm registra un worker completat a cada node del pilot de dos nodes.
+És una execució per configuració. La producció té la seva BD independent.
+Les assignacions sumen 0,344 i 0,304 node-hores. El protocol fixa el
+següent benchmark a 32 casos confirmats i tres repeticions cadascuna
+a un i dos nodes, amb una nova base d'un node per a la mateixa càrrega.
+La llista definitiva de 32 IDs és a `validation/PERFORMANCE.md` i està
+validada contra la BD final. Sis execucions enviades a gp_bsccs amb 120 min,
+motor 11ce9bd95, 16 CPU per node, CU=4, un fil natiu i sense tracing.
+Jobs d'un node: 49880039, 49880042, 49880043. Jobs de dos nodes:
+49880040, 49880041, 49880044. Cada execució té una còpia i una cau
+independents a `outputs/validation/ieee118_b32_1pzZ9ds5/`; `jobs.tsv`
+relaciona job, repetició, nodes i directori. `validation.benchmark_report
+--manifest` valida els logs i calcula el resum per node amb Slurm.
+Els sis jobs van acabar el 9/12, 32/32 desats a cada execució. Medianes
+de processament 1.758,94 s i 898,62 s (1,96×, 97,9%); rangs
+1.757,78–1.762,53 i 897,13–914,64 s. Medianes Slurm 1.798 i 944 s,
+equivalents a 0,4994 i 0,5244 node-hores. Els 32 diagnòstics concorden
+en totes les execucions i la distància modal màxima entre qualsevol
+parell de repeticions és 3,00e-10 s⁻¹. Resultats incorporats al manuscrit.
+
+49835668 ha completat en 4m49 a `gp_debug` amb la regla anterior. Ha
+calculat 12 N−1 i 36 N−2, i n'ha deduït 30 per illes. BD de prova, logs i
+informes a `outputs/validation/ieee9_conditioned_s3sUjSYa/`. Els N−1 es
+poden reutilitzar per validar la regla definitiva, que salta també els
+dobles talls derivats de N−1 no resolts o amb fallada de PF o modes.
+Reexecució local del filtre sobre una còpia temporal, reutilitzant els
+resultats dels workers de la prova real: 28 de 66 N−2 elegibles, 30 amb
+illes inferides i 8 no resolts derivats de l'ID 10. S'estalvien 38
+simulacions N−2 en aquesta mostra. No és una mesura de temps.
+
+L'ID 10 del 9 obre `gen 0`, l'única injecció del bus de referència. El
+49836225 confirma que el PF encara el tracta com a slack i calcula
++71,79 MW i +10,17 MVAr amb zero injeccions actives. El corrent de slack
+calculat arriba a 1,015 p.u. en les mostres del validador, coherent amb
+el residu EMT logat (1,02). Mateix patró que el cas 202 del 118. Log
+`outputs/validation/ieee9_conditioned_s3sUjSYa/pf-49836225.out`.
 
 El pipeline9 anterior (49578350) va fallar a l'arrencada perquè COMPSs va
 separar el nom del grid pels espais. Amb la BD9 encara absent, el 5/12 s'ha
@@ -140,6 +513,26 @@ dividida i un PF no convergit. Els IDs 202 i 28008 són desconeguts,
 amb rebuig d'inicialització periòdica (residus 64,5 i 64,7). Tots dos
 desconnecten el generador índex 26. És una coincidència per diagnosticar,
 no prova de causa. Cobertura de la mostra: 12/14 (85,7%).
+Contrast de la poda a partir de resultats ja desats: el N−2 28647
+(les N−1 231 i 234), amb motor 11ce9bd95, confirma per càlcul directe
+un mode creixent coherent amb la fallada modal heretada. En el lot
+49829613, el N−2 28008 (N−1 202 i 233) quedà sense diagnòstic modal
+directe (rebuig d'inicialització). El 233 té un mode creixent al mateix
+lot, de manera que la regla donaria fallada heretada en aquest exemple.
+Tots dos exemples són seleccionats i documentats al manuscrit. La BD
+de represa de producció no s'ha actualitzat amb els resultats del lot.
+
+49881954 a gp_debug, 1 node i 2 h: contrast directe de l'N−2 17950,
+obertura dels dos circuits 56–59 (N−1 93 i 94, exponents +32,11489
+i +32,11975 s⁻¹). La BD de producció assigna fallada modal heretada.
+El validador llegeix la mateixa definició en mode readonly i executa
+PF equilibrat, StructuralCompiled/off, 600 passos, tangent consistent
+i un mode Arnoldi amb motor 11ce9bd95. Resultats independents a
+`outputs/validation/ieee118_id17950/20261208T124533Z_790063/`.
+Completat en 8m11: una illa, PF i captura EMT convergits, exponent
++32,18081064 s⁻¹, residu relatiu 4,81e-11 i tancament escalat 1,56e-5.
+El càlcul directe coincideix amb el diagnòstic heretat en aquest parell
+de circuits en paral·lel. El manuscrit incorpora aquest contrast.
 
 49831901 i 49831902 completats amb motor `bac1b901c`, una i dues tasques
 simultànies, respectivament, en un node de 8 CPU. Tots dos confirmen 14/14
@@ -160,15 +553,158 @@ correspondència a bus i elements concrets per establir la causa.
 Log i script a `outputs/validation/ieee118_id202_11ce9bd95_gxPHUrTX/`.
 La prova ha llegit la BD original sense actualitzar-la.
 
-49834009 compara la inicialització de l'ID 202 i la xarxa base del 118,
-mateix motor i configuració, un node a `gp_debug`. Enllaça les equacions
-de Kirchhoff amb el bus i els corrents amb els terminals mitjançant
-identificadors simbòlics. Consulta la BD en mode readonly i s'atura abans
-d'integrar o calcular modes. Revisar els registres `ROW`, `INIT`,
-`ADDITIONAL_CHECK` i `CHECKED` a
-`outputs/validation/ieee118_kcl_L2x9hg4f/slurm-49834009.out`. Si la via Auto
-del control és diferent, el log separa la seva comprovació periòdica
-addicional del resultat de la inicialització nativa.
+49834009 completat en 1m34. Compara l'ID 202 i la xarxa base del 118 amb
+el mateix motor i configuració. A l'ID 202, les tres files de més residu
+són les equacions A/B/C del bus 65 (MUSKNGUM, 345 kV). Sumen quatre
+corrents distints de 38–65, 64–65, 65–68 i del transformador 65–66,
+tots amb circuit 1. Els busos 65 i 66 comparteixen nom però tenen codi i
+tensió nominal diferents. El control base passa el mateix validador a les
+quatre fases, amb residu final 1,32e-10 i màxim al bus 65 de 2,49e-14.
+El job llegeix la BD en mode readonly i acaba abans d'integrar o calcular
+modes. Registres `ROW`, `INIT` i `CHECKED` a
+`outputs/validation/ieee118_kcl_L2x9hg4f/slurm-49834009.out`.
+
+49834370 completat en 8 s. Confirma que l'ID 202 obre el generador
+65_1, únic dispositiu d'injecció del bus 65. El PF equilibrat manté el
+65 com a únic slack i convergeix, amb injecció neta −4.522,50 MW i
++1.290,40 MVAr segons el conveni de Sbus. La mateixa potència surt de
+la suma dels quatre terminals. Convertint aquest fasor a ABC amb la
+referència unitària i el conveni EMT del motor es reprodueix el residu
+KCL de les 12 mostres (3 fases × 4 angles), amb diferència màxima <1e-8
+p.u. El corrent de slack del PF no té cap element d'injecció corresponent
+al DAE del cas 202. Cap canvi a slack, dades físiques, motor o BD.
+Log a outputs/validation/ieee118_kcl_L2x9hg4f/pf-49834370.out.
+Al cas base, el mateix log dona −4.533,05 MW i +1.682,08 MVAr al bus 65,
+amb el 65_1 com a únic dispositiu d'injecció local. El RAW dona una
+consigna de +513,39 MW i Qmax de 366 MVAr per a 65_1. La generació
+activa consignada als altres busos és 9.173,56 MW per 3.727,07 MW de
+demanda nominal. El 49839653 confirma el balanç del cas base en 11 s:
+913,44 MW de pèrdues a les branques i diferència en el balanç <4e-11 MW.
+Limitació física documentada al manuscrit. Log a
+`outputs/validation/ieee118_kcl_L2x9hg4f/balance-49839653.out`.
+
+49843433, control del cas base a gp_debug, 1 node i motor 11ce9bd95
+del pilot N−1. RAW original 50 Hz, PF equilibrat, StructuralCompiled
+amb warmup off, tangent consistent, 600 passos i un mode Arnoldi.
+Sortides a outputs/validation/ieee118_base/20261207T182012Z_2010218/.
+Completat en 6m44: exponent +32,07876384563686 s⁻¹, diferència
+2,56e-10 s⁻¹ respecte de la referència densa consistent (49770096).
+Residu 2,21e-11, tancament escalat 1,544e-5 i ARPACK amb 31
+aplicacions (10,64 s). El manuscrit incorpora aquesta verificació
+i aclareix que el mode del cas base ja és creixent i que
+l'índex avalua la vulnerabilitat de l'estat postcontingència. Per
+atribuir canvis a una fallada cal aparellar els modes amb el base.
+
+49851914 a gp_debug, 1 node: refinament temporal del N−1 203, el
+creixement més petit dels 16 casos modals confirmats (+27,98738549
+s⁻¹ a 600 passos). Mateix RAW 50 Hz, motor 11ce9bd95, PF equilibrat,
+StructuralCompiled/off, tangent consistent i un mode Arnoldi. 1.200
+passos per període. Definició del tall del generador índex 27
+verificada entre les dues BD. Desar diagnòstic a
+outputs/validation/ieee118_id203/20261207T220243Z_2747091/.
+Completat en 11m21. Exponent a 1.200 passos +27,98740076 s⁻¹
+(diferència +1,526e-5 s⁻¹). Tancament escalat de 1,271e-5 a
+3,172e-6 i residu final 4,02e-10. Mateixa dimensió de l'operador
+projectat (2.121). El diagnòstic creixent es manté. Contrast guardat
+al manuscrit com a refinament d'un N−1 seleccionat.
+
+49881412 a gp_debug, 1 node i 2 h: refinament a 1.200 passos de l'N−1
+89 (línia índex 88), amb motor 11ce9bd95, PF equilibrat,
+StructuralCompiled/off, tangent consistent i un mode Arnoldi. És el
+màxim del N−1 de producció a 600 passos (+91,30196876 s⁻¹, tancament
+2,58e-5 i residu 1,82e-13). La definició del tall coincideix a les
+dues BD. Sortides independents a
+`outputs/validation/ieee118_id89/20261208T122104Z_705992/`.
+Completat en 12m42. Exponent a 1.200 passos +91,30184492 s⁻¹
+(canvi absolut 1,24e-4 s⁻¹), tancament escalat de 2,58e-5 a
+6,47e-6 i residu final 5,30e-13. Mateixa dimensió de l'operador
+projectat (2.136). Contrast incorporat al manuscrit.
+
+49883201 a gp_debug, 1 node i 2 h: segon contrast del cas 89 a
+600 passos. Reutilitza el pilot 28647 per comparar Arnoldi i
+l'espectre dens reconstruït del mateix operador projectat. Revisa
+exponent, distància, residu i dimensió al log
+`outputs/validation/ieee118_id89_dense_M1Z4Yhf1/slurm-49883201.out`.
+El worker llegeix la BD de producció en mode readonly i verifica el
+commit del motor 11ce9bd95 abans de començar.
+Completat en 15m56. Exponents +91,30196875990713 i
++91,30196875989235 s⁻¹, distància 1,48e-11 s⁻¹, residus
+1,70e-13 i 5,57e-11, dimensió 2.136. Contrast incorporat al manuscrit.
+
+49886570 i 49886571 a gp_debug, 1 node i 2 h cadascun, motor 11ce9bd95
+i 600 passos. El primer valida el mode del cas 89 amb pertorbacions EMT
+no lineals (`TEMPORAL_GROWTH=1`) i compara el multiplicador temporal
+amb el de Floquet. Sortides a
+`outputs/validation/ieee118_id89/20261208T151117Z_1168921/`.
+El segon avalua directament l'N−2 28046, generador 66_1 i trafo 65–66
+(N−1 203 i 235). El catàleg hereta fallada modal. Sortides a
+`outputs/validation/ieee118_id28046/20261208T151117Z_1168927/`.
+Els validadors llegeixen la definició i desen els resultats per separat.
+Tots dos completats: 49886570 (9m05), multiplicador Floquet 6,20925
+i error relatiu temporal màxim 1,45e-5; 49886571 (10m26), N−2
+amb una illa, PF convergit i mode +30,97 s⁻¹ (residu 6,29e-11).
+Tots dos contrastos consten al manuscrit.
+
+49883954 a gp_debug, 1 node i 2 h: N−2 19632, obertura simultània
+de la línia 65–68 (N−1 104, PF no convergit) i del trafo 68–69
+(N−1 236, mode +33,32 s⁻¹). El filtre hereta el PF no convergit.
+Contrast directe al mateix RAW amb motor 11ce9bd95, PF equilibrat,
+StructuralCompiled/off, 600 passos i tangent consistent. Resultats
+independents a `outputs/validation/ieee118_id19632/20261208T133142Z_932474/`.
+Acabat en 15 s. Una illa i PF equilibrat no convergit. El validador
+atura el cas amb una excepció explícita abans d'EMT, per això Slurm
+registra FAILED. Coincideix amb el motiu heretat. Contrast al manuscrit.
+
+49884200 a gp_debug, 1 node i 20 min: només topologia i PF per a l'N−1
+104 i els cinc N−2 amb una segona branca incident a 65 o 68 i fallada
+PF heretada (12255, 19365, 19502, 19631 i 19632). BD en lectura i
+motor 11ce9bd95, sense EMT. Logs a
+`outputs/validation/ieee118_pf_neighbor_X15ptFnH/`.
+Completat en 14 s. El control 104 i els cinc N−2 mantenen una illa i
+PF no convergit. Error del control 16,03, rang 16,20–20,38 als dobles.
+El manuscrit recull el contrast local dels cinc talls.
+49839789 completat en 10 s. La variant local `IEEE 118 Bus.RAW` té
+118 busos, 54 generadors i PF convergit. El slack és al bus 69 amb
++513,86 MW i −82,42 MVAr dins dels límits reactius ±300 MVAr. És un
+altre cas estàtic, amb EMT i viabilitat global encara sense verificar.
+La variant REE importa 113 busos. Es manté el RAW original per als
+experiments en curs. Log
+`outputs/validation/ieee118_kcl_L2x9hg4f/raw-49839789.out`.
+49839862 ha fallat abans de construir l'EMT de `IEEE 118 Bus.RAW`: la
+configuració ZIP pròpia buscava `omega` al bloc pare. El template desa
+`omega` i les potències de fase al bloc físic fill. Correcció local a
+`contingencies/contingency.py`: cerca per jerarquia i setter natiu. S'ha
+comprovat amb els 14 shunts fixos actius del RAW alternatiu i 73 tests.
+El RAW NREL no té shunts fixos actius a l'importador i no passa per
+aquesta correcció.
+
+49840071 cancel·lat a petició de mantenir només el RAW original per al
+118. El job repetia a `gp_debug` el cas alternatiu amb la correcció:
+PF equilibrat, StructuralCompiled/off, 600 passos en un període,
+tangent consistent i un mode Arnoldi, motor 11ce9bd95. El job gran i la
+seva BD són independents. Logs a
+`outputs/validation/ieee118_alt_base_YQu5udjb/`.
+El RAW alternatiu declara 60 Hz i el NREL declara 50 Hz. El pas temporal
+depèn de la freqüència de cada xarxa i el nombre de passos per període.
+Al catàleg el cas és desconegut fins que es decideixi el criteri per a
+pèrdua de la font slack. Proposar al report un diagnòstic explícit del PF
+o de la inicialització, amb els valors mesurats.
+
+La BD118 conté 239/28.680 definicions que obren el generador 65_1
+(1 N−1 i 238 N−2). És un recompte de definicions, no un recompte de
+rebuigs EMT. Per decisió de l'usuari, l'equip de VeraGrid s'encarrega del
+problema de flux en desconnectar el 65_1. Aparcar-ne la investigació i
+qualsevol correcció local. Conservar el diagnòstic no resolt verificat.
+
+49834862 a gp_debug contrasta Arnoldi amb l'espectre dens per a l'ID
+28647 (obertura dels transformadors índex 2 i 5). Executa el pilot amb
+600 passos i tangent consistent, i reutilitza exactament el mateix
+operador projectat en els dos càlculs amb motor 11ce9bd95. La BD es
+consulta en mode readonly. Revisar ARNOLDI i DENSE_COMPARISON a
+outputs/validation/ieee118_id28647_dense_pxOfdFl3/slurm-49834862.out.
+El job ha completat en 14m56. Arnoldi: +32,4651916162 s⁻¹, 31 aplicacions,
+residu 1,88e-11. Dens: +32,4651916166 s⁻¹, residu 1,27e-10. Diferència
+3,45e-10 s⁻¹ amb el mateix operador (dimensió 2.133 i tancament 1,63e-5).
 
 49829193 ha completat en 8m02, amb 5/5 resultats persistits. ID 13: dues
 illes; ID 104: flux no convergit en una illa. IDs 1,176,229: exponents
@@ -369,6 +905,10 @@ arbitràriament el llindar1e-6. Modes seleccionats no certifiquen tot l’espect
 canvis del validador. No atribuir els95tests històrics de pedaços al motor remot.
 
 ## BSC i següent pas
+
+Posar al principi del nom dels jobs nous el prefix `debug_` per a
+`gp_debug` i `general_` per a `gp_bsccs`, també en enviaments manuals.
+Els llançadors del projecte ja ho fan automàticament.
 
 Proves petites a gp_debug,1node,màxim120min. L’usuari prefereix marge:
 validador ja demana2h. Pipelines completes autoritzades a gp_bsccs;

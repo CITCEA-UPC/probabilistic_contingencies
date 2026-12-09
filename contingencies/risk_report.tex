@@ -1,0 +1,118 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[margin=20mm]{geometry}
+\usepackage{lmodern}
+\usepackage[T1]{fontenc}
+\pdfmapfile{=lm-ec.map}
+\usepackage[table]{xcolor}
+\usepackage{booktabs,longtable,tabularx}
+\usepackage[hidelinks]{hyperref}
+\definecolor{ink}{HTML}{182E44}
+\definecolor{accent}{HTML}{126B72}
+\definecolor{tint}{HTML}{EAF3F3}
+\definecolor{muted}{HTML}{475B69}
+\hypersetup{pdftitle={Contingency risk assessment},pdfsubject={Network contingency report}}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt}
+\setlength{\tabcolsep}{6pt}
+\renewcommand{\arraystretch}{1.19}
+\pagestyle{plain}
+\newcommand{\reportsection}[1]{\par\medskip{\large\bfseries\color{ink}#1}\par\smallskip}
+\newcommand{\metric}[2]{\begin{minipage}[t]{0.29\linewidth}\centering
+  {\LARGE\bfseries\color{accent}#1}\par\smallskip{\small\color{muted}#2}
+  \end{minipage}}
+
+\begin{document}
+{\Huge\bfseries\color{ink} Contingency risk assessment}\par\smallskip
+{\large\color{muted} $network}\par\medskip
+\noindent\colorbox{tint}{\parbox{\dimexpr\linewidth-2\fboxsep\relax}{%
+  \vspace{7pt}\centering
+  \metric{$total}{Catalogue cases}\hfill
+  \metric{$resolved}{Resolved cases}\hfill
+  \metric{$components}{Components}\par\vspace{7pt}}}
+
+\reportsection{Assessment overview}
+\textbf{N--1} covers outages of one component. \textbf{N--2} covers outages
+of two components in the same post-outage configuration.
+\textbf{Coverage} is the share of cases with a resolved diagnosis, either a
+failure or a stable outcome under the assessment rules. It includes
+inherited classifications and excludes unresolved cases from the numerator.
+
+\small
+\begin{tabularx}{\linewidth}{@{}l*{7}{>{\raggedleft\arraybackslash}X}@{}}
+\toprule
+Level & Cases & Direct failures & Inherited failures & Stable & Unresolved & Missing & Coverage \\
+\midrule
+$outcomes
+\bottomrule
+\end{tabularx}
+\normalsize
+$screening_note
+
+\reportsection{Recorded reasons}
+\begingroup\small
+\begin{longtable}{@{}p{0.20\linewidth}p{0.49\linewidth}rr@{}}
+\toprule
+Classification & Reason & N--1 & N--2 \\
+\midrule
+\endfirsthead
+\toprule
+Classification & Reason & N--1 & N--2 \\
+\midrule
+\endhead
+$reasons
+\bottomrule
+\end{longtable}
+\endgroup
+
+\reportsection{Scope}
+The report covers the catalogue in \texttt{\mbox{$database}}.
+It counts $counting. A double outage assigned an inherited failure follows the
+screening result of a constituent single outage. Missing combinations and
+inconclusive diagnoses remain unresolved.
+
+\clearpage
+{\LARGE\bfseries\color{ink} Component vulnerability}\par
+The index is the fraction of cases involving a component outage that are
+classified as failures. The lower bound counts classified failures. The
+upper bound also counts unresolved cases.
+
+\textbf{Overall} pools all N--1 and N--2 cases involving the component and
+counts each case equally. \textbf{N--1} and \textbf{N--2} give the index
+within each outage level. \textbf{Coverage} is the share of the component's
+combined cases with a resolved diagnosis.
+
+\reportsection{Highest overall index values}
+\begingroup\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}Xrrrr@{}}
+\toprule
+Component & Overall & N--1 & N--2 & Coverage \\
+\midrule
+$ranking
+\bottomrule
+\end{tabularx}
+\endgroup
+\smallskip
+$ranking_note
+
+\reportsection{Components with the most unresolved cases}
+\begingroup\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}Xrrrr@{}}
+\toprule
+Component & N--1 & N--2 & Total & Coverage \\
+\midrule
+$unresolved_components
+\bottomrule
+\end{tabularx}
+\endgroup
+
+\reportsection{Reading the results}
+The index gives equal weight to all cases involving a component. It describes
+the supplied operating point and the assessment policy. Estimating outage
+probabilities and comparing event severity require additional inputs.
+$weighting
+
+\smallskip
+\texttt{$index_csv} lists every component and its bounds.
+\texttt{$scenarios_csv} traces each catalogue diagnosis to its source cases.
+\texttt{$summary_json} contains the outcome counts and reason codes.
+\end{document}

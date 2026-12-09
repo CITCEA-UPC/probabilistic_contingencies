@@ -38,7 +38,7 @@ else
     RUN_DIR="$ROOT/outputs/validation/ieee${CASE}_${label}/$(date -u +%Y%m%dT%H%M%SZ)_$$"
     mkdir -p "$RUN_DIR"
     sbatch --account=bsc15 --qos=gp_debug --nodes=1 --ntasks=1 --cpus-per-task=8 \
-        --time=02:00:00 --job-name="${label}_${CASE}_${EMT_SOLVER}" --chdir="$ROOT" \
+        --time=02:00:00 --job-name="debug_${label}_${CASE}_${EMT_SOLVER}" --chdir="$ROOT" \
         --output="$RUN_DIR/slurm-%j.out" --error="$RUN_DIR/slurm-%j.err" \
         "$ROOT/validation/run_base_case.sh" --worker "$ROOT" "$CASE" "$RUN_DIR"
     echo "Results: $RUN_DIR"

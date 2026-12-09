@@ -48,6 +48,7 @@ tasques es distribueixen en paral·lel pels nodes/cores.
 """
 
 import argparse
+from collections import Counter, defaultdict
 from contextlib import contextmanager
 import json
 import os
@@ -74,7 +75,8 @@ else:
 
 import config
 from contingencies import contingency, storage
-from contingencies.catalogue import iter_contingencies
+from contingencies.catalogue import element_metadata, iter_contingencies, parse_elements
+from contingencies.result_diagnostics import INFERRED_ISLANDING, INHERITED_FAILURES, UNRESOLVED_N1, classify
 
 # config.py ja injecta VeraGrid_TenSyGrid/src a sys.path.
 import VeraGridEngine.api as vge
@@ -184,6 +186,7 @@ def run_preprocess():
 
     conn = check_database_and_tables()
     grid = vge.open_file(config.GRID_PATH)
+    storage.save_element_metadata(conn, os.path.relpath(config.GRID_PATH, config.ROOT), element_metadata(grid))
     print(f"Number of lines: {len(grid.lines)}")
     print(f"Number of generators: {len(grid.generators)}")
     print(f"Number of transformers: {len(grid.transformers2w) + len(grid.transformers3w)}")
@@ -295,6 +298,69 @@ def positive_int(value):
     return value
 
 
+def process_conditioned_contingencies(ids, batch_size, pilot_dominant=False):
+    """Complete N−1 before deciding which N−2 need simulation."""
+    definitions = storage.load_definitions(config.DB_FILE, ids)
+    singles = [row['contingency_id'] for row in definitions if row['level'] == 1]
+    doubles = [row for row in definitions if row['level'] == 2]
+    n_ok, n_other = (0, 0)
+    if singles:
+        n_ok, n_other = process_selected_contingencies(singles, batch_size, pilot_dominant)
+    if not doubles:
+        return n_ok, n_other
+
+    blockers = defaultdict(list)
+    known = set()
+    for row in storage.load_n1_results(config.DB_FILE):
+        element, = parse_elements(row)
+        key = (row['grid_path'], element)
+        known.add(key)
+        diagnosis, reason = classify(row)
+        if diagnosis == 'stable' and row['powerflow_converged'] == 1:
+            continue
+        if diagnosis == 'stable':
+            reason = 'powerflow_unverified'
+        blockers[key].append((reason, f"N-1 #{row['contingency_id']}: {reason}"))
+
+    eligible, skipped = [], []
+    skipped_statuses = Counter()
+    for row in doubles:
+        cid = row['contingency_id']
+        sources = []
+        for element in parse_elements(row):
+            key = (row['grid_path'], element)
+            if key in known:
+                sources.extend(blockers.get(key, ()))
+            else:
+                sources.append(('missing_n1', f"Missing N-1 for {element[0]} {element[1]}"))
+        if not sources:
+            eligible.append(cid)
+            continue
+        reasons = {reason for reason, _ in sources}
+        status = next((derived for reason, derived in INHERITED_FAILURES.items() if reason in reasons),
+                      UNRESOLVED_N1)
+        skipped_statuses[status] += 1
+        skipped.append({'contingency_id': cid, 'result': dict(
+            status=status, islands=True if status == INFERRED_ISLANDING else None,
+            n_islands=None, isolated_buses=[],
+            powerflow_converged=None, stable=False, errors=False, calculated=False,
+            execution_time=None, error_message='; '.join(message for _, message in sources), eigenvalues=None,
+            opf_needed=False, opf_converged=None,
+        )})
+
+    for start in range(0, len(skipped), batch_size):
+        batch = skipped[start:start + batch_size]
+        storage.save_results(config.DB_FILE, batch, expected_ids=[row['contingency_id'] for row in batch])
+    print('CONDITIONED_N2 ' + json.dumps(dict(
+        selected=len(doubles), eligible=len(eligible), skipped_by_status=skipped_statuses,
+    ), sort_keys=True), flush=True)
+    if eligible:
+        n2_ok, n2_other = process_selected_contingencies(eligible, batch_size)
+        n_ok += n2_ok
+        n_other += n2_other
+    return n_ok, n_other + len(skipped)
+
+
 def select_contingency_ids(args):
     """
     Determina els IDs a processar segons --ids / --all / --pending.
@@ -305,10 +371,15 @@ def select_contingency_ids(args):
     if args.ids:
         return list(dict.fromkeys(int(i) for i in args.ids.split(",")))
 
-    where = "" if args.all else "WHERE status = 'pending'"
+    statuses = ['pending']
+    if getattr(args, 'n2_conditioned', False):
+        statuses.extend((*INHERITED_FAILURES.values(), UNRESOLVED_N1, 'n2_no_stable_n1'))
+    placeholders = ','.join('?' for _ in statuses)
+    where = '' if args.all else f'WHERE status IN ({placeholders})'
     with sqlite3.connect(config.DB_FILE) as conn:
         rows = conn.execute(
-            f"SELECT contingency_id FROM contingency_results {where} ORDER BY contingency_id"
+            f"SELECT contingency_id FROM contingency_results {where} ORDER BY contingency_id",
+            () if args.all else statuses,
         )
         return [row[0] for row in rows]
 
@@ -344,12 +415,20 @@ def main():
         help="Skip risk reports after processing (useful for debugging one case).",
     )
     parser.add_argument('--pilot-dominant', action='store_true',
-                        help='Use the experimental one-period EMT path and extract one dominant Floquet mode.')
+                        help='Use one-period EMT and one Floquet mode for selected IDs or the N-1 stage of a conditioned run.')
+    parser.add_argument('--n2-conditioned', action='store_true',
+                        help='Complete N-1 first and skip N-2 extensions of failed or unresolved results.')
     parser.add_argument(
         "--risk-out",
         default=None,
         help="Risk report folder (default: outputs/plots/risk_analysis/<database name>).",
     )
+    parser.add_argument(
+        "--static-census-out",
+        type=Path,
+        help="Also evaluate the complete catalogue directly with static checks and write the rankings to this folder.",
+    )
+    parser.add_argument('--failure-rates', help='Optional element weights for an additional weighted N-2 report.')
     parser.add_argument(
         "--db",
         default=None,
@@ -371,8 +450,25 @@ def main():
         help="Results per SQLite transaction on the master (default: 256; does not limit task concurrency).",
     )
     args = parser.parse_args()
-    if args.pilot_dominant and (not args.ids or not args.skip_risk or args.preprocess):
-        parser.error('--pilot-dominant requires --ids and --skip-risk and cannot be used with --preprocess')
+    if args.static_census_out is not None:
+        if args.preprocess:
+            parser.error("--static-census-out requires a run beyond preprocessing")
+        if (args.static_census_out / "cases.csv").exists():
+            parser.error("--static-census-out already contains a census; choose a fresh folder")
+    failure_rates = None
+    if args.failure_rates:
+        if args.skip_risk or args.preprocess:
+            parser.error('--failure-rates requires a run that generates the risk report')
+        from risk_analysis import load_failure_rates
+
+        try:
+            failure_rates = load_failure_rates(args.failure_rates)
+        except (OSError, ValueError) as exc:
+            parser.error(str(exc))
+    if args.n2_conditioned and (args.ids or args.preprocess):
+        parser.error('--n2-conditioned is for a catalogue run, without --ids or --preprocess')
+    if args.pilot_dominant and not (args.n2_conditioned or (args.ids and args.skip_risk and not args.preprocess)):
+        parser.error('--pilot-dominant requires --n2-conditioned or both --ids and --skip-risk')
     if (args.grid or args.reset_db) and (args.ids or args.all or args.pending):
         parser.error("--grid and --reset-db require preprocessing/full pipeline; omit --ids, --all and --pending")
     if args.grid:
@@ -403,11 +499,26 @@ def main():
         print("Run with --preprocess first to generate it.", file=sys.stderr)
         return
 
+    if failure_rates:
+        from risk_analysis import load_rows, resolve_failure_rates
+
+        elements = {parse_elements(row)[0] for row in storage.load_n1_results(config.DB_FILE)}
+        if failure_rates.keys() - elements:
+            # Older partial catalogues can contain an element only in an N−2 definition.
+            elements.update(element for row in load_rows(config.DB_FILE) for element in parse_elements(row))
+        try:
+            resolve_failure_rates(elements, failure_rates)
+        except ValueError as exc:
+            parser.error(str(exc))
+
     ids = select_contingency_ids(args)
     if ids:
-        print(f"Launching {len(ids)} contingency task(s)...")
-
-        n_ok, n_fail = process_selected_contingencies(ids, args.batch_size, args.pilot_dominant)
+        if args.n2_conditioned:
+            print(f"Selected {len(ids)} contingencies for N-1-conditioned processing.")
+            n_ok, n_fail = process_conditioned_contingencies(ids, args.batch_size, args.pilot_dominant)
+        else:
+            print(f"Launching {len(ids)} contingency task(s)...")
+            n_ok, n_fail = process_selected_contingencies(ids, args.batch_size, args.pilot_dominant)
         print(f"Done: {len(ids)} contingency(ies) processed "
               f"({n_ok} ok, {n_fail} other).")
     else:
@@ -418,9 +529,10 @@ def main():
 
         print("Generating risk reports from the entire database (unique N-2 pairs)...")
         report_metrics = dict(completed=False, risk_reports_s=0.0)
+        report_options = {'failure_rates': failure_rates} if failure_rates is not None else {}
         try:
             with _measure_stage(report_metrics, "risk_reports_s"):
-                run_analysis(config.DB_FILE, out_dir=args.risk_out)
+                run_analysis(config.DB_FILE, out_dir=args.risk_out, **report_options)
             report_metrics["completed"] = True
         except Exception:
             print("Risk report generation failed; simulation results remain saved in the database.",
@@ -428,6 +540,16 @@ def main():
             raise
         finally:
             print("RISK_PERFORMANCE " + json.dumps(report_metrics, sort_keys=True), flush=True)
+
+    if args.static_census_out is not None:
+        from validation.plot_criticality import plot, write_total_ranking
+        from validation.static_census import run_census
+
+        census = args.static_census_out
+        print(f"Running direct static census for the complete catalogue in {census}.", flush=True)
+        run_census(config.DB_FILE, census)
+        write_total_ranking(census, census / "ranking.svg")
+        plot(census, census / "interactions.svg", top=8)
 
 
 if __name__ == "__main__":

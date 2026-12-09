@@ -1,9 +1,9 @@
 """Inspecció dels modes de Floquet desats per a una contingència.
 
 Ús:
-    python modal_analysis.py 13
-    python modal_analysis.py 13 --db outputs/databases/results_IEEE_9_Bus.db --no-show
-    python modal_analysis.py 13 --no-show --save outputs/plots/modal_analysis/modes_13.png
+    python modal_analysis.py 2
+    python modal_analysis.py 2 --db outputs/databases/results_IEEE_9_Bus.db --no-show
+    python modal_analysis.py 2 --no-show --save outputs/plots/modal_analysis/modes_2.svg
 
 Mostra només els modes calculats, no tot l'espectre del sistema. La franja
 propera a l'eix usa el mateix llindar absolut que el pipeline; no certifica
@@ -40,17 +40,18 @@ def format_bool(value):
     return "desconegut" if value is None else str(bool(value))
 
 
-def topology_description(row):
+def topology_description(row, *, english=False):
     n = row.get("n_islands")
     if n is not None:
         if n > 1:
-            return f"{n} illes: fragmentació"
+            return f"{n} islands (network split)" if english else f"{n} illes: fragmentació"
         if n == 1:
-            return "1 illa: xarxa connectada"
-        return f"{n} illes: topologia no determinada"
+            return "Connected network" if english else "1 illa: xarxa connectada"
+        return "Undetermined topology" if english else f"{n} illes: topologia no determinada"
     if row.get("islands") == 1:
-        return "fragmentació (nombre d’illes desconegut)"
-    return "desconeguda"
+        return ("Network split (island count unknown)" if english
+                else "fragmentació (nombre d’illes desconegut)")
+    return "Unknown topology" if english else "desconeguda"
 
 
 def modal_description(eigenvalues):
@@ -80,7 +81,7 @@ def print_summary(row, eigenvalues):
     print(f"  status={row.get('status')} stable (BD)={format_bool(row.get('stable'))} errors={format_bool(row.get('errors'))}")
     print(f"  PF convergit={format_bool(row.get('powerflow_converged'))} OPF intentat (llegat)={format_bool(row.get('opf_needed'))} OPF convergit={format_bool(row.get('opf_converged'))}")
     print(f"  Topologia: {topology_description(row)}")
-    print(f"  Busos rebutjats pel filtre EMT (camp isolated_buses): {row.get('isolated_buses')}")
+    print(f"  Busos amb poques connexions segons el diagnòstic local (camp isolated_buses): {row.get('isolated_buses')}")
     print(f"  Diagnòstic per al risc: {diagnosis} ({reason})")
     print(f"  Modes: {modal_description(eigenvalues)}")
     print(f"  Llindar compartit: Re(lambda) > {STABLE_MAX_REAL_PART:g} 1/s")
@@ -122,11 +123,11 @@ def plot_eigenvalues(row, eigenvalues, save_path=None, show=True):
     ax.axvspan(-tol, tol, color="tab:orange", alpha=.20)
     ax.axvspan(tol, x_max, color="tab:red", alpha=.10)
     ax.axvline(0, color="black", linestyle="--", linewidth=1, label="Re(lambda) = 0")
-    ax.axvline(tol, color="tab:red", linestyle=":", linewidth=1, label=f"Llindar = {tol:g} 1/s")
+    ax.axvline(tol, color="tab:red", linestyle=":", linewidth=1, label=f"Threshold = {tol:g} 1/s")
     classes = classify_modes(eigenvalues)
-    for kind, label, marker, color in ((CLASS_STABLE, "Estables", "o", "tab:blue"),
-                                       (CLASS_NEAR_AXIS, "Propers a l’eix", "s", "tab:orange"),
-                                       (CLASS_UNSTABLE, "Inestables", "x", "tab:red")):
+    for kind, label, marker, color in ((CLASS_STABLE, "Stable", "o", "tab:blue"),
+                                       (CLASS_NEAR_AXIS, "Near the axis", "s", "tab:orange"),
+                                       (CLASS_UNSTABLE, "Unstable", "x", "tab:red")):
         points = [z for z, c in zip(eigenvalues, classes) if c == kind]
         ax.scatter([z.real for z in points], [z.imag for z in points], s=55,
                    marker=marker, color=color, label=f"{label} ({len(points)})")
@@ -136,13 +137,13 @@ def plot_eigenvalues(row, eigenvalues, save_path=None, show=True):
     ax.set_ylim(min(beta) - y_pad, max(beta) + y_pad)
     ax.set_xlabel(r"Re($\lambda$) [1/s]")
     ax.set_ylabel(r"Im($\lambda$) [rad/s]")
-    ax.set_title("Exponents de Floquet desats — només els modes calculats")
+    ax.set_title("Stored Floquet exponents")
     ax.grid(alpha=.3)
     ax.legend(loc="best")
     diagnosis, reason = classify(row)
-    fig.suptitle(f"Contingència {row['contingency_id']} — {row['grid_name']}\n"
-                 f"{topology_description(row)} | risc: {diagnosis} ({reason})\n"
-                 f"Modes propers a l’eix: |Re(lambda)| ≤ {tol:g} 1/s", fontsize=10)
+    fig.suptitle(f"Contingency {row['contingency_id']} — {row['grid_name']}\n"
+                 f"{topology_description(row, english=True)} | Risk diagnosis: {diagnosis} ({reason})\n"
+                 f"Near-axis modes satisfy |Re(lambda)| ≤ {tol:g} 1/s", fontsize=10)
     if save_path:
         path = Path(save_path)
         path.parent.mkdir(parents=True, exist_ok=True)

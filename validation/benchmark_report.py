@@ -1,11 +1,14 @@
 """Summarize PyCOMPSs benchmark runs using the ordered submitted IDs."""
 
 import argparse
+import csv
 from collections import Counter
 import json
+from math import isfinite
 from pathlib import Path
 import re
 import sqlite3
+import subprocess
 from statistics import median
 
 from contingencies.result_diagnostics import classify, parse_eigenvalues
@@ -90,19 +93,117 @@ def compare(reference, candidate):
             'both_complete': reference['complete'] and candidate['complete'], 'case_comparisons': differences}
 
 
+def parse_ids(value):
+    ids = [int(value) for value in value.split(',')]
+    if any(cid < 1 for cid in ids) or len(ids) != len(set(ids)):
+        raise ValueError('IDs must be positive and unique')
+    return ids
+
+
+def summarize_manifest(manifest):
+    root = manifest.parent
+    ids = parse_ids((root / 'ids.txt').read_text())
+    with manifest.open(newline='') as source:
+        entries = list(csv.DictReader(source, delimiter='\t'))
+    jobs = [entry['job_id'] for entry in entries]
+    if not jobs or any(not job.isdecimal() for job in jobs) or len(set(jobs)) != len(jobs):
+        raise ValueError('Manifest must contain unique Slurm job IDs')
+    result = subprocess.run(
+        ['sacct', '-nXP', '-j', ','.join(jobs), '-o', 'JobID,State,ElapsedRaw,NNodes,ExitCode'],
+        check=True, capture_output=True, text=True,
+    )
+    accounting = {}
+    for line in result.stdout.splitlines():
+        job, state, elapsed, nodes, exit_code = line.split('|')
+        accounting[job] = (state, int(elapsed or 0), int(nodes or 0), exit_code)
+
+    runs = []
+    reference = None
+    samples = {}
+    max_distance = 0.0
+    for entry in entries:
+        job = entry['job_id']
+        state, elapsed, allocated_nodes, exit_code = accounting.get(job, ('UNAVAILABLE', 0, 0, ''))
+        nodes = int(entry['nodes'])
+        row = dict(entry, state=state, slurm_elapsed_s=elapsed, exit_code=exit_code,
+                   allocated_node_hours=allocated_nodes * elapsed / 3600, accepted=False)
+        runs.append(row)
+        if state != 'COMPLETED':
+            continue
+        if exit_code != '0:0' or allocated_nodes != nodes or elapsed <= 0:
+            row['validation_error'] = 'Unexpected Slurm exit code, node count or elapsed time'
+            continue
+        directory = root / entry['run_dir']
+        try:
+            run = summarize(directory / 'results.db', directory / f'compss-{job}.out', ids)
+            row['committed'] = run['committed']
+            if not run['complete'] or run['diagnoses'] != {'failure': len(ids)}:
+                raise ValueError('Expected a complete run with a growing mode for every case')
+            processing_s = run['process']['processing_total_s']
+            if not isfinite(processing_s) or processing_s <= 0:
+                raise ValueError('Processing time must be finite and positive')
+            for case in run['cases']:
+                modal = case['modal_performance']
+                if (case['reason'] != 'modal_instability' or len(case['modes']) != 1
+                        or not modal or not 0 <= modal['relative_residual'] <= 1e-8
+                        or not 0 <= modal['cycle_closure'] <= 1e-4):
+                    raise ValueError(f"Modal validation failed for case {case['id']}")
+            if reference is not None:
+                comparisons = compare(reference, run)['case_comparisons']
+                for case in comparisons:
+                    distance = case['single_mode_distance_per_s']
+                    if not case['diagnosis_matches'] or not case['reason_matches'] or not distance <= 1e-6:
+                        raise ValueError(f"Modal results disagree for case {case['id']}")
+                row['max_exponent_distance_per_s'] = max(
+                    case['single_mode_distance_per_s'] for case in comparisons
+                )
+                max_distance = max(max_distance, row['max_exponent_distance_per_s'])
+            else:
+                reference = run
+        except (ValueError, KeyError, OSError, sqlite3.Error) as exc:
+            row['validation_error'] = str(exc)
+            continue
+        row['processing_s'] = processing_s
+        row['accepted'] = True
+        samples.setdefault(nodes, []).append(row)
+
+    complete = all(row['accepted'] for row in runs)
+    groups = {}
+    for nodes, group in sorted(samples.items()):
+        groups[nodes] = {'accepted': len(group)}
+        for key in ('processing_s', 'slurm_elapsed_s', 'allocated_node_hours'):
+            values = [row[key] for row in group]
+            groups[nodes][key] = dict(min=min(values), median=median(values), max=max(values))
+    if complete and 1 in groups:
+        baseline = groups[1]['processing_s']['median']
+        for nodes, group in groups.items():
+            group['speedup'] = baseline / group['processing_s']['median']
+            group['efficiency'] = group['speedup'] / nodes
+    return dict(cases_per_run=len(ids), complete=complete, runs=runs,
+                groups=groups, max_exponent_distance_per_s=max_distance if complete else None)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--ids', required=True, help='Comma-separated IDs in the original submission order.')
-    parser.add_argument('--run', nargs=2, action='append', required=True, metavar=('DATABASE', 'LOG'))
+    parser.add_argument('--manifest', type=Path, help='Summarize repeated growing-mode runs using jobs.tsv, ids.txt and Slurm.')
+    parser.add_argument('--ids', help='Comma-separated IDs in the original submission order.')
+    parser.add_argument('--run', nargs=2, action='append', metavar=('DATABASE', 'LOG'))
     args = parser.parse_args()
     try:
-        ids = [int(value) for value in args.ids.split(',')]
-        if any(cid < 1 for cid in ids) or len(ids) != len(set(ids)):
-            raise ValueError('IDs must be positive and unique')
+        if args.manifest:
+            if args.ids or args.run:
+                parser.error('--manifest cannot be combined with --ids or --run')
+            print(json.dumps(summarize_manifest(args.manifest), indent=2, allow_nan=False))
+            return
+        if not args.ids or not args.run:
+            parser.error('provide --manifest or both --ids and --run')
+        ids = parse_ids(args.ids)
         runs = [summarize(db, log, ids) for db, log in args.run]
         comparisons = [compare(runs[0], candidate) for candidate in runs[1:]]
     except (ValueError, KeyError, OSError, sqlite3.Error) as exc:
         parser.error(str(exc))
+    except subprocess.CalledProcessError as exc:
+        parser.error(exc.stderr.strip() or str(exc))
     for run in runs:
         del run['definitions']
     print(json.dumps({'runs': runs, 'comparisons': comparisons}, indent=2, allow_nan=False))

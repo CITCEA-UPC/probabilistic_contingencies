@@ -298,7 +298,7 @@ def run_small_signal_eigenvalues(grid, pf_results, pf_results_3):
 
 def _set_model_parameter(block: Any, base_name: str, model_name: str, value: float) -> None:
     """
-    Fixa el valor d'un paràmetre d'un template EMT.
+    Fixa el valor d'un paràmetre a la jerarquia d'un template EMT.
 
     Prova primer el nom sense sufix i després el nom llegat amb el sufix del
     model (`<base_name>_<model_name>`), per ser compatible amb les dues
@@ -309,7 +309,9 @@ def _set_model_parameter(block: Any, base_name: str, model_name: str, value: flo
     """
     available_names = {
         variable.name
-        for variable in list(block.event_dict.keys()) + list(block.parameters.keys())
+        for owner in block.get_all_blocks()
+        for values in (owner.event_dict, owner.parameters)
+        for variable in values
     }
     for candidate in (base_name, f"{base_name}_{model_name}"):
         if candidate in available_names:
@@ -329,35 +331,6 @@ def _set_constant_impedance_reactive_zip_coefficients(block: Any, model_name: st
     for coefficient, value in (("a1", 0.0), ("a2", 0.0), ("a3", 0.0),
                                ("a4", 1.0), ("a5", 0.0), ("a6", 0.0)):
         _set_model_parameter(block, coefficient, model_name, value)
-
-
-def _set_event_constant_by_name(block: Any, var_factory: Any, var_name: str, value: float) -> None:
-    """
-    Fixa una variable d'un bloc EMT com a constant, buscant-la pel nom.
-
-    Cerca la variable (amb o sense el sufix del model) primer al event_dict i
-    als paràmetres del bloc i després al api_obj_mapping, i en substitueix
-    l'entrada per una constant del var_factory.
-
-    Raises:
-        KeyError: Si la variable no es troba enlloc del bloc.
-    """
-    suffix = f"_{block.name}"
-    candidate_names = {var_name}
-    if var_name.endswith(suffix):
-        candidate_names.add(var_name[:-len(suffix)])
-
-    for variable in list(block.event_dict.keys()) + list(block.parameters.keys()):
-        if variable.name in candidate_names:
-            block.event_dict[variable] = var_factory.add_const(value)
-            return
-
-    for variable in list(block.api_obj_mapping.values()):
-        if variable is not None and variable.name in candidate_names:
-            block.event_dict[variable] = var_factory.add_const(value)
-            return
-
-    raise KeyError(f"Variable '{var_name}' was not found in block '{block.name}'")
 
 
 def attach_emt_models(grid):
@@ -426,25 +399,10 @@ def attach_emt_models(grid):
             model_name = model.name
             phase_q_pu = -shunt.B / grid.Sbase / 3.0
             _set_constant_impedance_reactive_zip_coefficients(block=model, model_name=model_name)
-            _set_event_constant_by_name(
-                block=model,
-                var_factory=grid.var_factory,
-                var_name=f"omega_{model_name}",
-                value=2.0 * np.pi * grid.fBase,
-            )
+            _set_model_parameter(model, "omega", model_name, 2.0 * np.pi * grid.fBase)
             for phase in ("A", "B", "C"):
-                _set_event_constant_by_name(
-                    block=model,
-                    var_factory=grid.var_factory,
-                    var_name=f"P0_{phase}_{model_name}",
-                    value=0.0,
-                )
-                _set_event_constant_by_name(
-                    block=model,
-                    var_factory=grid.var_factory,
-                    var_name=f"Q0_{phase}_{model_name}",
-                    value=phase_q_pu,
-                )
+                _set_model_parameter(model, f"P0_{phase}", model_name, 0.0)
+                _set_model_parameter(model, f"Q0_{phase}", model_name, phase_q_pu)
             set_emt_model(device=shunt, model=model, var_factory=grid.var_factory)
 
 
@@ -490,11 +448,8 @@ def calculate_contingency(contingency):
     # Classificar la topologia post-contingència abans de simular res:
     # illes i busos aïllats (amb menys de 2 connexions actives).
     isolated_bus_names = [bus.name for bus in get_buses_with_few_connections(grid)]
-    n_islands, island_sizes = get_islands_info(grid)
-
-    # Power flow balancejat: és robust amb illes (les parteix internament) i
-    # omple el camp powerflow_converged fins i tot en els casos degenerats.
-    pf_results = vge.power_flow(grid)
+    n_islands, _ = get_islands_info(grid)
+    powerflow_converged = None
 
     # L’estudi conserva la configuració de la xarxa: només desconnecta els
     # elements indicats. No reassigna l’slack ni busca un altre despatx amb OPF.
@@ -509,7 +464,7 @@ def calculate_contingency(contingency):
         columna TEXT de la base de dades (None si no s'han calculat).
         """
         return {
-            "powerflow_converged": bool(pf_results.converged),
+            "powerflow_converged": powerflow_converged,
             "stable": bool(stable),
             "islands": bool(n_islands > 1),
             "errors": bool(errors),
@@ -526,7 +481,7 @@ def calculate_contingency(contingency):
             "opf_converged": None,
         }
 
-    # Múltiples illes ja són un criteri de risc; evitar EMT/modal innecessaris.
+    # Múltiples illes ja són un criteri de risc.
     if n_islands > 1:
         return make_result(STATUS_ISLANDING)
 
@@ -536,7 +491,9 @@ def calculate_contingency(contingency):
 
     # Cas 2: no convergeix el punt de funcionament post-contingència.
     # No s’intenta recuperar-lo amb redespatx ni amb un altre bus slack.
-    if not pf_results.converged:
+    pf_results = vge.power_flow(grid)
+    powerflow_converged = bool(pf_results.converged)
+    if not powerflow_converged:
         return make_result(STATUS_PF_NOT_CONVERGED)
 
     # Estudi d'outages equilibrats: inicialització EMT des del PF balancejat.
@@ -567,6 +524,9 @@ def calculate_contingency(contingency):
         # connexions no anticipa (p. ex. models EMT que no cobreixen totes
         # les fases d'un bus).
         return make_result(STATUS_EMT_TOPOLOGY_ERROR, errors=True, error_message=str(exc))
+
+    if not emt_results["emt_ok"] or emt_results["error"]:
+        return make_result("emt_health_unresolved", errors=emt_results["error"])
 
     # Amb l'EMT temporal completat, calcular els autovalors de Floquet
     # dominants i desar-los per a l'anàlisi modal (modal_analysis.py). Si aquest

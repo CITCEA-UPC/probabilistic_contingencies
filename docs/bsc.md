@@ -46,6 +46,73 @@ scontrol show job <jobid>    # detall d'un job (nodes assignats, motiu de pendè
 scancel <jobid>              # cancel·lar un job
 ```
 
+## Consultar els logs de COMPSs
+
+### Logs generals al disc compartit
+
+El pipeline desa els logs a `outputs/logs/compss/` per defecte. Les proves de
+validació poden usar una carpeta pròpia. Per exemple, per al job `49205372`:
+
+```bash
+TASK_LOG_DIR="$PWD/outputs/validation/ieee118_base_case/modal_balanced_20261118/logs"
+tail -n 40 "$TASK_LOG_DIR/compss-49205372.out"
+tail -n 40 "$TASK_LOG_DIR/compss-49205372.err"
+```
+
+`scontrol show job 49205372` mostra els camps `StdOut`, `StdErr`, `WorkDir` i
+`NodeList` si no sabem quina carpeta s'ha utilitzat. Els fitxers del runtime
+també poden ser a `.COMPSs/49205372/` dins la carpeta de logs. Els logs
+generals poden no contenir encara la sortida de la tasca Python.
+
+### Sortida de les tasques al disc local del node
+
+Amb `--worker_working_dir=local_disk`, els workers escriuen al scratch del
+node de càlcul. Aquesta ruta no és accessible directament des del login.
+Mentre el job està en execució, podem consultar-la amb un pas `srun` dins
+de la seva assignació. Això no envia un job nou ni reserva nodes addicionals.
+
+Exemple comprovat per al job `49205372`:
+
+```bash
+TASK_JOB_ID=49205372
+TASK_WORKER_LOG="/scratch/tmp/49205372/8310bc06-d7ad-4385-ba9f-5820609259a9/gs06r1b01-ib0/jobs/job1_NEW.out"
+
+srun --jobid="$TASK_JOB_ID" --overlap -N1 -n1 --cpus-per-task=1 \
+  tail -n 40 "$TASK_WORKER_LOG"
+
+# Errors de la mateixa tasca:
+srun --jobid="$TASK_JOB_ID" --overlap -N1 -n1 --cpus-per-task=1 \
+  tail -n 40 "${TASK_WORKER_LOG%.out}.err"
+```
+
+Cal substituir l'ID i la ruta en altres execucions: l'UUID, el node i el nom
+de la tasca poden canviar. Per buscar els fitxers dins el scratch d'un job:
+
+```bash
+TASK_JOB_ID=49205372
+srun --jobid="$TASK_JOB_ID" --overlap -N1 -n1 --cpus-per-task=1 \
+  bash -c 'rg --files --hidden --no-ignore "/scratch/tmp/$1" | rg "/jobs/.*\.(out|err)$"' \
+  _ "$TASK_JOB_ID"
+```
+
+En un job multinode, afegeix `--nodelist=NOM_DEL_NODE` a `srun` per consultar
+el node on s'executa el worker que interessa. L'espai local es pot netejar
+quan acaba el job; convé conservar al disc compartit els logs necessaris.
+
+### Comprovar activitat i etapa
+
+```bash
+squeue -j 49205372
+sstat -a -j 49205372 --format=JobID,AveCPU,MaxRSS
+sacct -j 49205372 --format=JobID,State,Elapsed,ExitCode
+```
+
+El consum de CPU pot correspondre al pas `.1` dels workers, mentre `.batch`
+només gestiona el llançament. CPU activa no implica convergència. A la
+validació `base_case.py`, els missatges `base_case:` distingeixen construcció,
+captura temporal i càlcul de modes; el missatge de captura s'imprimeix abans
+de preparar el solver, així que també pot incloure cost de compilació.
+
 ## Repartició de cores a COMPSs
 
 Amb `enqueue_compss` (vegeu `pycompss_mn.sh`):

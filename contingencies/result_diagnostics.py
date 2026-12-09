@@ -5,6 +5,14 @@ import math
 
 # Criteri del pipeline per als exponents de Floquet calculats (domini s).
 STABLE_MAX_REAL_PART = 1e-6
+INFERRED_ISLANDING = "islanding_inferred"
+INHERITED_FAILURES = {
+    "islanding": INFERRED_ISLANDING,
+    "pf_not_converged": "n2_inherited_pf_not_converged",
+    "pf3_not_converged": "n2_inherited_pf3_not_converged",
+    "modal_instability": "n2_inherited_modal_instability",
+}
+UNRESOLVED_N1 = "n2_n1_unresolved"
 
 
 def parse_eigenvalues(raw):
@@ -31,6 +39,8 @@ def classify(row):
     status = row.get("status")
     if status == "pending":
         return "unknown", "pending"
+    if status in INHERITED_FAILURES.values():
+        return "failure", status
     n_islands = row.get("n_islands")
     if (n_islands is not None and n_islands > 1) or (n_islands is None and row.get("islands") == 1):
         return "failure", "islanding"

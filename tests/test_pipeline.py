@@ -88,6 +88,17 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(events, [('task',13),'wait','save'])
         risk.assert_not_called()
 
+    def test_pipeline_passes_failure_rates_to_the_report(self):
+        rates = Path(self.tmp.name) / 'rates.csv'
+        rates.write_text('type,index,failure_rate\nline,0,0.12\n', encoding='utf-8')
+        with sqlite3.connect(self.db) as conn:
+            self.pipeline.ensure_schema(conn)
+            conn.execute("""INSERT INTO contingency_results
+                (contingency_id, grid_path, lines, generators, transformers, level, status)
+                VALUES (1, 'test.raw', '[0]', '[]', '[]', 1, 'pending')""")
+        _, report, _ = self.run_main(['--ids', '1', '--failure-rates', str(rates)], [1])
+        report.assert_called_once_with(str(self.db), out_dir=None, failure_rates={('line', 0): 0.12})
+
     def test_completed_database_still_generates_reports(self):
         events, risk, _ = self.run_main(['--pending'], [])
         self.assertEqual(events, ['risk'])
@@ -101,6 +112,17 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(events, [])
         preprocess.assert_called_once()
         risk.assert_not_called()
+
+    def test_static_census_and_rankings_use_the_selected_database(self):
+        output = Path(self.tmp.name) / 'static'
+        with patch('validation.static_census.run_census') as census, \
+             patch('validation.plot_criticality.write_total_ranking') as ranking, \
+             patch('validation.plot_criticality.plot') as interactions:
+            events, _, _ = self.run_main(['--pending', '--static-census-out', str(output)], [])
+        self.assertEqual(events, ['risk'])
+        census.assert_called_once_with(str(self.db), output)
+        ranking.assert_called_once_with(output, output / 'ranking.svg')
+        interactions.assert_called_once_with(output, output / 'interactions.svg', top=8)
 
     def test_failed_synchronization_never_reports(self):
         report = Mock()
@@ -125,13 +147,109 @@ class PipelineTests(unittest.TestCase):
                 summary = original_report(db_file, **kwargs)
             self.assertEqual(summary['diagnoses'], {'stable':1})
         self.run_main(['--pending','--risk-out',str(out)], [1], wait=complete, report=report, persist=storage.save_results)
-        self.assertTrue((out/'risk_index.csv').exists())
-        self.assertTrue((out/'summary.json').exists())
-        self.assertTrue((out/'scenarios.csv').exists())
+        self.assertTrue((out/'test_risk_index.csv').exists())
+        self.assertTrue((out/'test_summary.json').exists())
+        self.assertTrue((out/'test_scenarios.csv').exists())
 
     def test_multiple_batches_commit_before_reports_without_serializing_submission(self):
         events, _, _ = self.run_main(['--pending','--batch-size','2'], [1,2,3])
         self.assertEqual(events, [('task',1),('task',2),('task',3),'wait','save','wait','save','risk'])
+
+    def test_conditioned_doubles_follow_persisted_singles_and_preserve_coverage(self):
+        definitions = [(1, [0]), (2, [1]), (3, [2]), (4, [3]), (5, [4]), (6, [5]),
+                       (7, [0, 5]), (8, [0, 1]), (9, [0, 2]), (10, [0, 3]),
+                       (11, [0, 4]), (12, [1, 3])]
+        with sqlite3.connect(self.db) as conn:
+            self.pipeline.ensure_schema(conn)
+            conn.executemany("""INSERT INTO contingency_results
+                (contingency_id, grid_path, lines, generators, transformers, level, status)
+                VALUES (?, 'test.raw', ?, '[]', '[]', ?, 'pending')""",
+                [(cid, json.dumps(lines), len(lines)) for cid, lines in definitions])
+
+        submitted = []
+
+        def task(definition):
+            cid = definition['contingency_id']
+            submitted.append(cid)
+            if definition['level'] == 2:
+                with sqlite3.connect(self.db) as conn:
+                    pending_n1, = conn.execute("SELECT COUNT(*) FROM contingency_results "
+                                               "WHERE level = 1 AND status = 'pending'").fetchone()
+                    self.assertEqual(pending_n1, 0)
+            status = {2: 'pf_not_converged', 3: 'islanding', 4: 'small_signal_error'}.get(cid, 'ok')
+            islanding = status == 'islanding'
+            pf_ok = None if islanding else status != 'pf_not_converged'
+            stable = status == 'ok' and cid != 5
+            return {'contingency_id': cid, 'result': dict(
+                errors=cid == 4, powerflow_converged=pf_ok, stable=stable, islands=islanding,
+                execution_time=1.0, calculated=True, isolated_buses=[], n_islands=2 if islanding else 1,
+                status=status, error_message='EMT initialization rejected' if cid == 4 else None,
+                eigenvalues=json.dumps([[0.1 if cid == 5 else -0.1, 1]]) if status == 'ok' else None,
+                opf_needed=False, opf_converged=None)}
+
+        with patch.object(sys, 'argv', ['main.py', '--pending', '--n2-conditioned', '--skip-risk',
+                                       '--batch-size', '2']), \
+             patch.object(self.pipeline, 'process_contingency_task', side_effect=task), \
+             contextlib.redirect_stdout(io.StringIO()):
+            self.pipeline.main()
+            self.assertEqual(submitted, [1, 2, 3, 4, 5, 6, 7])
+            rows = {r['contingency_id']: r for r in risk_analysis.load_rows(self.db)}
+            self.assertEqual(risk_analysis.classify(rows[8]), ('failure', 'n2_inherited_pf_not_converged'))
+            self.assertEqual(risk_analysis.classify(rows[10]), ('unknown', 'n2_n1_unresolved'))
+            self.assertEqual(rows[10]['error_message'], 'N-1 #4: small_signal_error')
+            self.assertEqual(risk_analysis.classify(rows[11]), ('failure', 'n2_inherited_modal_instability'))
+            self.assertEqual(risk_analysis.classify(rows[12]), ('failure', 'n2_inherited_pf_not_converged'))
+            # A resolved N−1 can make a previously skipped pair eligible on resume.
+            with sqlite3.connect(self.db) as conn:
+                conn.execute("UPDATE contingency_results SET status='ok', stable=1, errors=0, "
+                             "powerflow_converged=1, eigenvalues='[[-0.1,1]]' WHERE contingency_id=4")
+            self.pipeline.main()
+            self.assertEqual(submitted, [1, 2, 3, 4, 5, 6, 7, 10])
+
+        rows = {r['contingency_id']: r for r in risk_analysis.load_rows(self.db)}
+        self.assertEqual(risk_analysis.classify(rows[9]), ('failure', 'islanding_inferred'))
+        self.assertFalse(rows[9]['calculated'])
+        self.assertIsNone(rows[9]['powerflow_converged'])
+        self.assertIsNone(rows[9]['n_islands'])
+
+    def test_conditioned_dominant_pipeline_creates_catalogue_and_reports(self):
+        grid_path = Path(self.tmp.name) / 'test grid.raw'
+        grid_path.touch()
+        self.db.unlink()
+        out = Path(self.tmp.name) / 'reports'
+        grid = types.SimpleNamespace(
+            lines=[types.SimpleNamespace(name=f'Line {i}', code=f'L{i}') for i in range(3)],
+            generators=[], transformers2w=[], transformers3w=[], loads=[],
+        )
+        submitted = []
+
+        def task(definition):
+            cid = definition['contingency_id']
+            submitted.append(cid)
+            self.assertTrue(definition['pilot_dominant'])
+            self.assertEqual(definition['level'], 1)
+            return {'contingency_id': cid, 'result': dict(
+                errors=False, powerflow_converged=True, stable=False, islands=False,
+                execution_time=1.0, calculated=True, isolated_buses=[], n_islands=1,
+                status='ok' if cid == 1 else 'modal_dominant_unresolved', error_message=None,
+                eigenvalues='[[0.1,0]]' if cid == 1 else '[[-0.1,0]]',
+                opf_needed=False, opf_converged=None)}
+
+        args = ['main.py', '--grid', str(grid_path), '--db', str(self.db),
+                '--n2-conditioned', '--pilot-dominant', '--risk-out', str(out)]
+        with patch.object(sys, 'argv', args), \
+             patch.object(self.pipeline.vge, 'open_file', return_value=grid, create=True), \
+             patch.object(self.pipeline, 'process_contingency_task', side_effect=task), \
+             patch.object(risk_analysis, 'plot_risk'), contextlib.redirect_stdout(io.StringIO()):
+            self.pipeline.main()
+
+        self.assertEqual(submitted, [1, 2, 3])
+        summary = json.loads((out / 'test_grid_summary.json').read_text())
+        self.assertEqual(summary['coverage_by_level']['N-1']['unresolved'], 2)
+        self.assertEqual(summary['coverage_by_level']['N-2']['inherited_failures'], 2)
+        self.assertEqual(summary['coverage_by_level']['N-2']['unresolved'], 1)
+        self.assertTrue((out / 'test_grid_risk_index.csv').is_file())
+        self.assertTrue((out / 'test_grid_scenarios.csv').is_file())
 
     def capture_processing_metrics(self, fail_second_save=False):
         clock = [100.0]
@@ -265,7 +383,8 @@ class PipelineTests(unittest.TestCase):
         self.pipeline.config.GRID_NAME='test.raw'
         self.pipeline.config.GRID_PATH=str(Path(self.tmp.name)/'test.raw')
         self.pipeline.vge.open_file=Mock(return_value=types.SimpleNamespace(
-            lines=[object(),object()],generators=[object()],transformers2w=[object()],
+            lines=[types.SimpleNamespace(name='North line', code='L-01'),object()],
+            generators=[types.SimpleNamespace(name='Generator A', code='G-01')],transformers2w=[object()],
             transformers3w=[],loads=[]))
         with contextlib.redirect_stdout(io.StringIO()):
             self.pipeline.run_preprocess()
@@ -274,6 +393,9 @@ class PipelineTests(unittest.TestCase):
             definitions=list(c.execute('SELECT lines,generators,transformers FROM contingency_results'))
             self.assertEqual(len(definitions),len(set(definitions)))
             self.assertEqual(c.execute('SELECT level FROM contingency_results WHERE contingency_id=1').fetchone()[0],1)
+        metadata = storage.load_element_metadata(self.db, 'test.raw')
+        self.assertEqual(metadata['line', 0], {'name': 'North line', 'code': 'L-01'})
+        self.assertEqual(metadata['generator', 0], {'name': 'Generator A', 'code': 'G-01'})
 
     def test_database_directory_is_created_in_a_fresh_workspace(self):
         nested = Path(self.tmp.name) / 'outputs' / 'databases' / 'fresh.db'

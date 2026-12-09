@@ -57,10 +57,20 @@ WORKER_IN_MASTER_CPUS="${WORKER_IN_MASTER_CPUS:-112}"  # cores de worker al mast
 EXEC_TIME="${EXEC_TIME:-2880}"                       # walltime SLURM (minuts)
 PYTHON_MODULE="${PYTHON_MODULE:-3.12.1}"             # mòdul python (ha de coincidir amb el venv)
 COMPSs_VERSION="${COMPSs_VERSION:-3.4.post2609}"           # versió del mòdul COMPSs
-JOB_NAME="${JOB_NAME:-contingencies_pycompss}"      # nom del job
+JOB_NAME="${JOB_NAME:-contingencies_pycompss}"      # part del nom després del prefix de cua
 LOG_DIR="${LOG_DIR:-${SCRIPT_DIR}/outputs/logs/compss}"     # carpeta de logs COMPSs
 COMPUTING_UNITS="${COMPUTING_UNITS:-1}"             # cores per @task (@constraint)
 TRACING="${TRACING:-}"                              # p. ex. TRACING="--tracing" per activar-lo
+
+# El prefix és visible fins i tot si squeue retalla el nom.
+case "$QOS" in
+    gp_debug) job_prefix=debug ;;
+    gp_bsccs) job_prefix=general ;;
+    *) job_prefix="$QOS" ;;
+esac
+if [[ "$JOB_NAME" != "${job_prefix}_"* ]]; then
+    JOB_NAME="${job_prefix}_${JOB_NAME}"
+fi
 
 # ---------------------------------------------------------------------------
 # Entorn Python

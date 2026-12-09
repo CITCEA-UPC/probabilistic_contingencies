@@ -1,0 +1,4 @@
+# Install from the repository root with Python 3.12 after initializing the submodules.
+# VeraGridEngine declares the numerical dependencies. PyCOMPSs is a BSC module.
+-e ./VeraGrid_TenSyGrid/src/VeraGridEngine
+matplotlib

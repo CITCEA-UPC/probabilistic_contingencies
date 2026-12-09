@@ -1,5 +1,6 @@
 """Proves de diagnòstic i dels límits de vulnerabilitat, sense motor EMT."""
 import itertools
+import csv
 import json
 import sqlite3
 import tempfile
@@ -71,9 +72,68 @@ class RiskTests(unittest.TestCase):
         _, unique, cases = risk.compute_risk_index(rows)
         _, ordered, _ = risk.compute_risk_index(rows, "rows")
         self.assertEqual(len(cases), 3)
-        self.assertAlmostEqual(unique[A]["R2_lower"], .05)
-        self.assertAlmostEqual(ordered[A]["R2_lower"], .10)
+        self.assertEqual(unique[A]["n2_failed"], 1)
+        self.assertEqual(ordered[A]["n2_failed"], 2)
+        self.assertEqual(unique[A]["R2_lower"], 1)
+        self.assertEqual(ordered[A]["R2_lower"], 1)
+        self.assertAlmostEqual(unique[A]["R_lower"], 1 / 2)
+        self.assertAlmostEqual(ordered[A]["R_lower"], 2 / 3)
         self.assertEqual(unique[A]["R_lower"], unique[A]["R_upper"])
+
+    def test_coverage_by_level_counts_each_pair_once_and_prefers_direct_failure(self):
+        rows = [row(1, [A], status="pf_not_converged"), row(2, [B]), row(3, [C], status="pending"),
+                row(4, [A, B], status="n2_inherited_pf_not_converged"),
+                row(5, [B, A], status="n2_inherited_pf_not_converged"),
+                row(6, [A, C], status="n2_inherited_pf_not_converged"),
+                row(7, [C, A], status="pf_not_converged"),
+                row(8, [B, C], status="n2_n1_unresolved")]
+        _, cases = risk.prepare_scenarios(rows)
+        coverage = risk.coverage_by_level(cases)
+        self.assertEqual(coverage["N-1"]["direct_failures"], 1)
+        self.assertEqual(coverage["N-1"]["stable"], 1)
+        self.assertEqual(coverage["N-1"]["unresolved_reasons"], {"pending": 1})
+        n2 = coverage["N-2"]
+        self.assertEqual(n2["total"], 3)
+        self.assertEqual(n2["direct_failures"], 1)
+        self.assertEqual(n2["inherited_failures"], 1)
+        self.assertEqual(n2["unresolved_reasons"], {"n2_n1_unresolved": 1})
+        self.assertAlmostEqual(n2["coverage"], 2 / 3)
+
+    def test_asset_weights_add_optional_n2_fraction_and_preserve_unweighted_results(self):
+        rows = [row(1, [A]), row(2, [B]), row(3, [C]), row(4, [A, B]),
+                row(5, [A, C], status='pf_not_converged'), row(6, [B, C])]
+        metadata = {A: {'name': 'North line', 'code': 'L-01'}, C: {'name': 'Generator A', 'code': 'G-01'}}
+        _, unweighted, _ = risk.compute_risk_index(rows)
+        with tempfile.TemporaryDirectory() as tmp:
+            rate_file = Path(tmp) / 'rates.csv'
+            rate_file.write_text('type,index,failure_rate\ngenerator,0,0.25\n', encoding='utf-8')
+            rates = risk.load_failure_rates(rate_file)
+            elements, results, _ = risk.compute_risk_index(rows, failure_rates=rates)
+            self.assertEqual(results[A]['R2_lower'], 0.5)
+            self.assertEqual(results[A]['R2_weighted_lower'], 0.2)
+            self.assertEqual(results[C]['R2_weighted_lower'], 0.5)
+            for element in elements:
+                self.assertEqual({key: results[element][key] for key in unweighted[element]}, unweighted[element])
+            out = Path(tmp) / 'risk_index.csv'
+            risk.save_csv(elements, results, out, metadata)
+            with out.open(newline='', encoding='utf-8') as file:
+                line, _, generator = csv.DictReader(file)
+            self.assertEqual(line['label'], 'North line (Line 0)')
+            self.assertEqual(line['code'], 'L-01')
+            self.assertEqual(generator['label'], 'Generator A (Gen 0)')
+            self.assertIn('R2_weighted_lower', line)
+            self.assertNotIn('R2_weighted_lower', unweighted[A])
+
+    def test_bad_and_unknown_rates_are_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'rates.csv'
+            for entries in ('line,0,nan\n', 'line,0,-0.1\n', 'line,0,0.3\nline,0,0.5\n'):
+                with self.subTest(entries=entries):
+                    path.write_text('type,index,failure_rate\n' + entries, encoding='utf-8')
+                    with self.assertRaises(ValueError):
+                        risk.load_failure_rates(path)
+        with self.assertRaisesRegex(ValueError, 'outside this catalogue'):
+            risk.compute_risk_index([row(1, [A])], failure_rates={C: 0.25})
 
     def test_conflicting_replicates_are_unknown(self):
         rows = [row(1, [A, B]), row(2, [B, A], eigenvalues='[[1, 0]]')]
@@ -103,14 +163,13 @@ class RiskTests(unittest.TestCase):
             for s in cases:
                 severity = assignment.get(id(s), int(s["diagnosis"] == "failure"))
                 for e in s["elements"]:
-                    weight = 1 if s["level"] == 1 else risk.LAMBDA[next(p for p in s["elements"] if p != e)[0]]
-                    totals[e] += weight * severity
+                    totals[e] += severity
             for e in elements:
-                observed[e].append(totals[e])
+                observed[e].append(totals[e] / results[e]["total"])
         for e in elements:
             self.assertAlmostEqual(results[e]["R_lower"], min(observed[e]))
             self.assertAlmostEqual(results[e]["R_upper"], max(observed[e]))
-        self.assertAlmostEqual(results[A]["weighted_coverage"], .05 / 1.15)
+        self.assertAlmostEqual(results[A]["coverage"], 1 / 3)
 
     def test_invalid_definition_and_mixed_grids_rejected(self):
         bad = row(1, [A, A])

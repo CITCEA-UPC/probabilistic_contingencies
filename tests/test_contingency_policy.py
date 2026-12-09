@@ -98,12 +98,14 @@ class ContingencyPolicyTests(unittest.TestCase):
         result=self.calculate()
         self.assertEqual(result['status'],'islanding')
         self.assertEqual(result['n_islands'],2)
+        self.assertIsNone(result['powerflow_converged'])
         self.assertTrue(result['islands'])
         self.assertFalse(result['stable'])
         self.assertFalse(result['errors'])
         self.scope['attach_emt_models'].assert_not_called()
         self.scope['run_small_signal_emt_analysis'].assert_not_called()
         self.scope['run_small_signal_eigenvalues'].assert_not_called()
+        self.vge.power_flow.assert_not_called()
         self.assert_network_preserved()
 
     def test_connection_count_alone_does_not_reject_capacitive_terminal(self):
@@ -144,6 +146,15 @@ class ContingencyPolicyTests(unittest.TestCase):
         self.assertEqual(result['n_islands'],1)
         self.scope['run_small_signal_eigenvalues'].assert_not_called()
         self.assert_network_preserved()
+
+    def test_unresolved_emt_does_not_run_modes(self):
+        self.vge.power_flow.return_value.converged = True
+        self.scope['run_small_signal_emt_analysis'].return_value = {'emt_ok': False, 'error': False}
+        result = self.calculate()
+        self.assertEqual(result['status'], 'emt_health_unresolved')
+        self.assertTrue(result['powerflow_converged'])
+        self.assertIsNone(result['eigenvalues'])
+        self.scope['run_small_signal_eigenvalues'].assert_not_called()
 
 
 class ModalDriverTests(unittest.TestCase):
@@ -210,6 +221,28 @@ class ConnectionCountTests(unittest.TestCase):
         self.assertEqual(count(grid),[])
         grid.lines[0].active=False
         self.assertEqual(count(grid),[a,b])
+
+
+class ShuntParameterTests(unittest.TestCase):
+    def test_zip_parameters_are_found_in_the_physical_child_block(self):
+        source = Path(__file__).resolve().parents[1] / 'contingencies/contingency.py'
+        tree = ast.parse(source.read_text())
+        function = next(node for node in tree.body if isinstance(node, ast.FunctionDef)
+                        and node.name == '_set_model_parameter')
+        scope = {'Any': object}
+        exec(compile(ast.Module(body=[function], type_ignores=[]), str(source), 'exec'), scope)
+        from collections import namedtuple
+        variable = namedtuple('Variable', ['name'])
+        child = SimpleNamespace(parameters={variable('omega'): None},
+                                event_dict={variable('Q0_A_zip'): None})
+        root = SimpleNamespace(name='zip', event_dict={}, parameters={}, set_parameter_in_model=Mock())
+        root.get_all_blocks = lambda: [root, child]
+        configure = scope['_set_model_parameter']
+        configure(root, 'omega', 'zip', 377.0)
+        configure(root, 'Q0_A', 'zip', 0.1)
+        self.assertEqual([entry.kwargs for entry in root.set_parameter_in_model.call_args_list],
+                         [{'var_name': 'omega', 'new_value': 377.0},
+                          {'var_name': 'Q0_A_zip', 'new_value': 0.1}])
 
 
 if __name__=='__main__': unittest.main()

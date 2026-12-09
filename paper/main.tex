@@ -18,7 +18,7 @@
 
 \begin{document}
 
-\title{Task-Based Contingency Assessment of Power Networks: Numerical Coverage and Parallel Performance}
+\title{Task-Based N--1 and N--2 Contingency Analysis for Power System Vulnerability Assessment}
 
 \author{Alexandre~Gràcia-Calvo\orcidlink{0009-0009-6728-6713},
         
@@ -27,18 +27,17 @@
         Francesca~Rossi\orcidlink{0000-0002-4791-151X},
         Juan~Carlos~Olives-Camps\orcidlink{0000-0002-3122-1223}, \IEEEmembership{Member, IEEE,}
         and~Eduardo~Prieto-Araujo\orcidlink{0000-0003-4349-5923}, \IEEEmembership{Senior~Member, IEEE}% <-this % stops a space
-\thanks{The authors are with CITCEA-UPC and BSC, Barcelona, Spain. E-mail: alexandre.gracia@upc.edu, carlos.herrera.vazquez@upc.edu, eduardo.iraola@bsc.edu, francesca.rossi@upc.edu, juan.carlos.olives@upc.edu, eduardo.prieto-araujo@upc.edu}% <-this % stops a space
-\thanks{Manuscript received November X, 2025; revised December X, 2025.}}
+\thanks{The authors are with CITCEA-UPC and BSC, Barcelona, Spain. E-mail: alexandre.gracia@upc.edu, carlos.herrera.vazquez@upc.edu, eduardo.iraola@bsc.edu, francesca.rossi@upc.edu, juan.carlos.olives@upc.edu, eduardo.prieto-araujo@upc.edu}}%
 
 % Headers
-\markboth{IEEE Transactions on Power Systems,~Vol.~X, No.~X, November~2025}%
-{Gr\`acia-Calvo \MakeLowercase{\textit{et al.}}: Critical Components in the IEEE 118-Bus Network}
+\markboth{IEEE Transactions on Power Systems}%
+{Gr\`acia-Calvo \MakeLowercase{\textit{et al.}}: Task-Based Contingency Analysis}
 
 \maketitle
 
 
 \begin{abstract}
-Exhaustive contingency assessment combines a rapidly growing set of outage scenarios with numerical analyses whose cost and applicability vary across cases. This paper investigates a task-based workflow for joint topological, power-flow and small-signal assessment of simultaneous single and double outages. The implementation uses PyCOMPSs to distribute independent contingency evaluations while a single master manages transactional persistence and subsequent risk aggregation. Each evaluation retains the supplied network configuration except for the disconnected elements, and distinguishes observed security failures from unresolved numerical or modelling outcomes. The experimental programme separates numerical verification, application coverage and parallel performance, with the IEEE 118-bus network as the main case study, containing 28,680 unique single and double outages. Performance evaluation will quantify end-to-end execution time, task-cost variability, resource efficiency and persistence overhead. Scalability and complete modal coverage remain experimental questions; neither is inferred from contingency counts alone.
+Which components are most critical when disconnected individually, and which double outages have the most severe consequences? To investigate these questions, we implement a PyCOMPSs workflow that evaluates connectivity, balanced power flow and small-signal stability using electromagnetic transient models, then uses single-outage outcomes to select double outages for simulation. Of the 239 single outages in the IEEE 118-bus case study, nine formed islands, one produced power-flow nonconvergence, 228 yielded growing Floquet modes, and one remained unresolved. Under the screening policy, all 28,441 double outages inherited a failure classification from a constituent single outage, so the production run submitted no double-outage simulations. A direct static census found problems in 7,256 double outages, including 296 pairs whose single outages passed the static checks. The static vulnerability index ranks components by the share of cases involving their outage with a confirmed static problem. Four selected double outages that passed the static checks yielded growing Floquet modes. On MareNostrum~5, three repetitions per configuration of a fixed 32-case modal workload gave median processing times of 1,759 seconds on one node and 899 seconds on two nodes, a speedup of 1.96 with agreement in every diagnosis.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -46,48 +45,67 @@ Contingency analysis, high-performance computing, task-based workflows, PyCOMPSs
 \end{IEEEkeywords}
 
 \section{Introduction}
-\IEEEPARstart{E}{xhaustive} contingency assessment requires evaluating combinations of component outages without conflating the security of the network with the numerical tools' ability to assess it. For a network with $m$ eligible elements, single and simultaneous double outages produce $m+\binom{m}{2}$ distinct cases. Even at a fixed contingency order, their computational costs can differ substantially: some cases fail a preliminary check, whereas others require electromagnetic transient (EMT) initialization and a modal calculation.
+\IEEEPARstart{W}{hich} components are most critical when disconnected individually, and which combinations of two outages lead to the most severe outcomes? Answering this requires identifying how each outage changes the network and whether the resulting operating point can be evaluated. For $m$ eligible components, single and simultaneous double outages produce $m+\binom{m}{2}$ distinct cases whose computational costs can differ substantially, since connectivity and power-flow checks can terminate an assessment before electromagnetic transient (EMT) initialization and modal analysis.
 
-Parallel contingency assessment and high-performance dynamic security assessment are established research areas. Existing work includes massively parallel dynamic security platforms~\cite{konstantelos2017} and frameworks connecting simulation, uncertainty analysis and visualization~\cite{chen2018framework}. Consequently, distributing independent outages or combining severity with component reliability is insufficient, by itself, to establish a new contribution.
+Parallel approaches to dynamic security assessment include massively parallel simulation platforms~\cite{konstantelos2017} and frameworks that connect simulation, uncertainty analysis and visualization~\cite{chen2018framework}. GridPACK~\cite{jin2016gridpack} supports parallel static and dynamic contingency analysis within and across simulations, while Chen et al.~\cite{chen2012loadbalance} studied how to balance contingencies with unequal per-case costs.
 
-The focus here is the implementation and experimental assessment of a task-based workflow that combines heterogeneous numerical paths with centralized result management. PyCOMPSs~\cite{pycompss_softx,pycompss_tejedor2017} provides the distributed execution mechanism. The application preserves the supplied operating configuration, records why a case cannot reach a numerical stage, and propagates unresolved classifications into the aggregate assessment. This connects the computational measurements to the scientific coverage actually achieved.
+Rossi et al.~\cite{rossi2026datagen} used PyCOMPSs on MareNostrum to generate small-signal stability datasets through adaptive sampling of operating points and converter-control settings on a modified IEEE 118-bus model. Iraola et al.~\cite{iraola2026hp2cdt} evaluated COMPSs scaling on MareNostrum~5 for a stability-data generation workload in the HP2C-DT project. Our study holds the supplied operating configuration fixed and evaluates the outages of its components.
 
-The study addresses three questions: how variable numerical paths affect task costs and parallel efficiency; how result collection and transactional persistence affect end-to-end runtime and restart behaviour; and how incomplete numerical coverage limits the interpretation of component vulnerability. These are research questions to be answered by experiments, rather than claims of demonstrated novelty or scalability.
+Static methods for screening multiple contingencies include nonlinear optimization for severe line outages~\cite{donde}, screening for post-contingency line overloads~\cite{kaplunovich2016}, and methods that account for island formation~\cite{contingency_screening_islanding}. For dynamic assessment, Cheah-Mane et al.~\cite{cheahmane2023} review modelling and analysis techniques for small-signal stability in converter-rich grids, Ar\'evalo-Soler et al.~\cite{arevalo_sstoolbox} present the STAMP toolbox for automated EMT modelling and modal analysis, and Thams et al.~\cite{thams2020} combine $N$-$k$ security and small-signal stability when generating databases of operating points.
 
-The manuscript combines the power-system use case and the computational study in a single contribution. The intended evidence comprises numerical verification, comparisons with a sequential execution of the same calculation, a controlled scaling study, and an explicit accounting of unresolved cases. No real-time operating capability is claimed before these measurements are available.
+This manuscript revises our earlier preprint~\cite{graciacalvo2025preprint} by enumerating each simultaneous double outage once, using balanced AC power flow followed by EMT/Floquet analysis, and retaining unresolved cases in the component index bounds. The task-based workflow uses PyCOMPSs~\cite{pycompss_softx,pycompss_tejedor2017} to distribute the numerical assessments, while the master records how each case was classified and persists the results.
+
+On IEEE 118, we quantify the effect of screening on the number of submitted simulations and the coverage of the vulnerability index. A direct static census then ranks components across all single and double outages. Selected modal checks show what the static assessment can miss. A separate fixed-workload benchmark measures speedup as execution resources increase and checks agreement in the computed outcomes.
 
 \section{Contingency Assessment and Scientific Semantics}
 \label{sec:method}
 \subsection{Unique Simultaneous Outages}
-The eligible elements are AC lines, two-winding transformers and generators. Each case is generated from the original network by disabling its selected elements. Unordered pairs $\{i,j\}$ are evaluated once; they describe simultaneous outages, not a time-ordered cascading sequence. The remaining device parameters, slack assignments and operating setpoints are retained. No optimal-power-flow redispatch or artificial network repair is applied.
+The eligible elements are AC lines, two-winding transformers and generators. Each simulation starts from the original network, disables the selected elements and solves for the resulting configuration. Disabling $i$ and $j$ yields one configuration, so the catalogue contains one entry for the unordered pair $\{i,j\}$. A study of ordered outages would also model the network state after the first outage and the time elapsed before the second. Each simulation retains the supplied equipment parameters, reference-bus assignments and operating setpoints.
 
-The current 118-bus input contains 175 lines, 11 two-winding transformers and 53 generators. Thus $m=239$, giving 239 single outages and 28,441 double outages, for a total of 28,680 cases. The base case is a separate validation experiment and is excluded from this catalogue.
+The 118-bus input is the PSS/E RAW v34 snapshot stored as \texttt{IEEE118busNREL.raw}. Its header identifies the University of Washington IEEE 118-bus archive~\cite{uw_ieee118_archive} and specifies a nominal frequency of \SI{50}{\hertz}. The EMT simulations use that supplied frequency and a fundamental period of \SI{20}{\milli\second}. The snapshot contains 175 lines, 11 two-winding transformers and 53 generators. The complete catalogue therefore contains 239 N--1 cases and $\binom{239}{2}=28{,}441$ unique N--2 cases, for a total of 28,680 contingencies. This count includes every enumerated outage, regardless of its eventual outcome or whether screening assigns its classification. The base case is evaluated separately.
 
 \subsection{Numerical Path and Outcome Classification}
-An evaluation records connectivity and balanced AC power-flow results. A connection-count guard determines whether the supplied network meets the EMT model builder's requirements. This guard is a model-applicability check: rejection does not, by itself, demonstrate electrical islanding or instability. Cases reaching the remaining stages undergo three-phase power flow, EMT initialization and convergence checks, followed by a Floquet-based modal calculation.
+The worker first computes the connected components of the post-contingency network and terminates the evaluation if the network separates into islands. It then solves the balanced AC power flow and proceeds to EMT only if the power flow converges. The balanced solution supplies the EMT operating point. The workflow uses the VeraGrid TenSyGrid engine for EMT initialization, time integration and Floquet analysis~\cite{veragrid_emt}. It checks initialization and numerical convergence before extracting modes.
 
-The adopted security criteria classify multiple electrical islands or an observed nonconverged power flow as a failure. Power-flow nonconvergence is an operational criterion of this study, not a mathematical proof that no feasible solution exists. A numerical exception without an observed convergence result is unresolved. When modal results are available, an exponent with real part above $10^{-6}\ \mathrm{s}^{-1}$ is classified as modal instability. Passing the computed-mode criterion together with the EMT health checks gives the workflow's stable classification; it does not certify the entire spectrum or transient stability.
+The assessment classifies network separation, observed power-flow nonconvergence and any verified Floquet exponent with real part above $10^{-6}\ \mathrm{s}^{-1}$ as failures. Power-flow nonconvergence is a criterion of the study. An exception without an observed convergence result, an invalid EMT initial state or an inconclusive modal computation yields an unresolved outcome. The workflow's stable classification applies to the computed modal set and the EMT health checks under the supplied model.
 
-The calculation requests 12 modes through the standard ARPACK path of the Floquet solver. Voltage and thermal limit violations are not included in the current classification. Generic dynamic models attached to a static network must be distinguished from an independently validated dynamic benchmark.
+Garcia et al.~\cite{garcia2022} used a Poincar\'e--Krylov method to study periodic stability on a modified three-phase IEEE 118-bus model. Here, the standard modal workflow requests 12 modes. An experimental screening path captures one EMT period and uses ARPACK~\cite{lehoucq1998} with $k=1$ to recover a candidate dominant mode of the projected Floquet operator. The path verifies periodic closure and the eigenpair residual. A verified growing mode is sufficient to detect instability. Cases where this path finds no growing mode remain unresolved until a more complete assessment is performed. The classification covers connectivity, convergence and modal stability. Generic dynamic templates are used with the supplied static network data.
+
+\subsection{Outcome-Conditioned Pruning}
+Weckesser and Van Cutsem~\cite{weckesser2018} use dynamic simulations to select which contingency sequences to extend. Our workflow assesses single outages first and uses their outcomes to prune simulation tasks from the catalogue of simultaneous double outages. In the two-level dependency graph, single outages precede the double outages that contain them. Each double outage is a single leaf shared by its two constituent single outages. Pruning removes the simulation task for that leaf while retaining its catalogue entry and the reason it was skipped.
+
+A double outage containing a failed single outage inherits the corresponding failure under the screening policy. For example, when the single outage of $i$ passes the assessment and that of $j$ fails, the pair $\{i,j\}$ inherits the failure of $j$. Removing an additional element preserves separation into islands when the bus set is fixed and only connectivity is removed. Inherited power-flow and modal failures express the screening policy, since the second outage can change the post-contingency solution. A double outage with an unresolved single outage and no confirmed failure remains unresolved. Eligible double outages follow the same staged evaluation as single outages, terminating at the first failed or unresolved stage. For a complete catalogue of $m$ elements with $f$ confirmed failed single outages and $s$ eligible single outages, this rule assigns $\binom{m}{2}-\binom{m-f}{2}$ inherited failures and directly evaluates $\binom{s}{2}$ pairs. The remaining pairs have an unresolved single outage.
+
+\subsection{Direct Static Assessment}
+The direct static census evaluates the topology of each single and double outage in the catalogue. For connected cases it solves the balanced power flow and checks bus voltages against the limits in the input. It records new voltage violations relative to the base case, which already violates a voltage limit at bus 38. For islanded cases we report the nominal demand outside the reference-bus island. This quantity measures separation from the reference island. Estimating unserved demand would require an operating assessment for each island. The input provides no positive branch thermal ratings for this case study.
 
 \subsection{Coverage-Aware Component Vulnerability}
-Let $S_i$ and $S_{ij}$ denote binary severities for assessed single and double outages. The current component summaries are
+Risk-based security assessment typically combines contingency likelihood and severity~\cite{ni2003}. Here we fix the outage of component $i$ and ask what share of catalogue cases involving $i$ is classified as a failure. Let $\mathcal{A}_i^{(k)}$ contain the N--$k$ cases involving $i$. For a resolved case $a$, set $S_a=1$ for failure and $S_a=0$ for a stable outcome under the adopted policy. The index at each outage level is
 \begin{equation}
-R_i^{(1)}=S_i, \qquad
-R_i^{(2)}=\sum_{j\ne i}p_j S_{ij},
+R_i^{(k)}=\frac{\sum_{a\in\mathcal{A}_i^{(k)}} S_a}{|\mathcal{A}_i^{(k)}|},\qquad k\in\{1,2\}.
+\label{eq:component-risk}
 \end{equation}
-where $p_j$ is an assumed component-type weight. This second quantity describes weighted vulnerability conditional on the outage of $i$. It is not an annual system-failure frequency. The current generic weights are illustrative assumptions, rather than asset-specific reliability measurements.
+For N--1 there is one case per component. Each N--2 pair appears once in the catalogue and contributes to the indices of both constituent components. The overall index uses the union of the two sets. The separate indices show the result of the single outage and the fraction across double outages. Where data justify relative likelihoods for companion outages given the outage of $i$, an optional N--2 summary applies those weights and normalizes by their sum.
 
-For unresolved severities, lower and upper bounds are obtained by assigning zero and one, respectively, while retaining measured outcomes. Reports include both case coverage and weighted coverage. These bounds describe incomplete assessment; they are not statistical confidence intervals. A component ranking must be interpreted together with its unresolved contribution.
+Perkin et al.~\cite{perkin} analyse residual risk from trajectories outside the scope of assessment. Here diagnostic coverage refers to the discrete outage catalogue at the supplied operating point. For unresolved cases, substituting zero and one for the unknown severities gives the lower and upper index bounds $R_i^{-}$ and $R_i^{+}$. Both retain the severities assigned by the screening policy. Their difference is the fraction of cases involving $i$ that remain unresolved.
+
+Let $\mathcal{A}_i$ be all cases involving $i$ and $\mathcal{K}_i$ the resolved subset. The diagnostic coverage is
+\begin{equation}
+C_i = \frac{|\mathcal{K}_i|}{|\mathcal{A}_i|}.
+\label{eq:risk-coverage}
+\end{equation}
+The reports also give coverage separately for single and double outages. Catalogue-wide coverage counts each unordered double outage once. The report retains the original component name and code when available.
+
+For the direct static census, we apply the same case counts with a separate indicator for observed static problems. A case contributes one if it forms islands, if the balanced power flow fails to converge, or if a converged power flow produces a new voltage-limit violation. A case that passes the available checks contributes zero. The same lower and upper bounds apply when a static diagnosis is missing. In the 118-bus catalogue each component contributes one single outage and 238 double outages to its overall static index. We report the single-outage outcome alongside the overall index because the latter is dominated by the companion outages. The static index measures the prevalence of observed static problems in this catalogue. Modal outcomes are reported separately.
 
 \section{Task-Based Execution and Result Management}
 \subsection{Current Task Granularity}
-The master loads contingency definitions and submits one PyCOMPSs task per case. A task loads the network, applies the outage, executes the applicable numerical stages and returns a structured result. All numerical stages currently execute inside that task. The implementation therefore exposes parallelism across contingencies; it does not yet expose a separate task graph for topology, power flow and modal analysis.
+The master loads contingency definitions and submits one PyCOMPSs task per simulated case. A task loads the network, applies the outage, executes the applicable numerical stages and returns a structured result. In conditioned execution, the master commits the single-outage results before selecting double outages. It persists inferred, inherited and unresolved outcomes for skipped cases. Within each stage, parallelism is across simulated contingencies.
 
-The independent cases form a naturally parallel workload. Its potential scheduling difficulty comes from variation in numerical paths and task durations, which must be measured. A task's requested computing units reserve runtime resources; they do not establish that its numerical kernels efficiently use that number of cores. Resource settings therefore require controlled comparison.
+The runtime distributes independent cases within each stage. An islanding case can return after a connectivity check, while a case requiring Floquet analysis can occupy a worker for several minutes. Pruning reduces the number of cases submitted and can change the mix of task durations seen by the scheduler. The requested computing units set the reservation per task. The concurrency experiment varies the worker slots while keeping that reservation fixed.
 
 \subsection{Persistence and Resumption}
-Workers do not access SQLite. The master receives results and writes transactions in batches, avoiding concurrent worker writes to the shared database. The batch-size setting controls results per transaction, not the number of concurrently scheduled tasks. Tasks are submitted before the master collects successive batches in submission order. Consequently, a slow case can delay persistence of its batch even when later results are ready; the performance study should quantify this effect.
+Workers do not access SQLite. The master receives results and writes transactions in batches, avoiding concurrent worker writes to the shared database. The batch-size setting controls results per transaction, not the number of concurrently scheduled tasks. Tasks are submitted before the master collects successive batches in submission order. A slow case can therefore delay persistence even when results from later batches are ready.
 
 Committed batches survive interruption, and a subsequent pending-only run selects unfinished cases. This provides application-level resumption at transaction boundaries. It is distinct from transparent runtime recovery of an executing task. Futures are released after their results have been persisted.
 
@@ -98,40 +116,150 @@ Separating inexpensive checks from EMT and modal tasks could expose stage depend
 \subsection{Numerical Verification and Application Coverage}
 The IEEE 118-bus network is the main case study for contingency outcomes and parallel performance. Small-system checks support numerical verification: an analytical stable/unstable scalar reference and a 9-bus network used for local debugging, time-step refinement, periodic-trajectory closure, eigenpair residuals and comparison with a dense eigensolver applied to the same discrete operator. These checks do not replace verification of initialization, periodicity and modal accuracy on the 118-bus network, nor do they independently validate its physical dynamic model.
 
-The IEEE 118-bus case assesses unique-contingency enumeration and application coverage at a larger catalogue size. Preliminary checks identify a bus, SARGENTS, that does not meet the EMT connection-count requirement in the supplied base network. This limitation must be reported without modifying the network to force acceptance. A workload that stops before EMT cannot be used as evidence for the scaling of the full modal workflow. The final report must show how many cases reach every numerical stage.
+The IEEE 118-bus case measures the share of the catalogue that passes each stage. The numerical checks use the same network data and solver settings within each comparison. Reference calculations include dense eigenanalysis of the same projected operator, time-step refinement in the base case and a nonlinear EMT perturbation test. These checks address numerical agreement for the model used in the workflow.
 
 \subsection{Performance Protocol}
-The same fixed case catalogue, model and numerical tolerances must be used when comparing resource configurations. Report end-to-end application time, calculation-stage time, task-duration distributions, completed cases per second, master persistence time and allocated node-hours. Scheduler queue waiting time is reported separately from execution time. Distinguish cases completing their assigned evaluation from those obtaining a resolved security classification.
+The parallel benchmarks ran on the general-purpose partition (GPP) of the MareNostrum~5 supercomputer at the Barcelona Supercomputing Center. Each GPP node provides 112 physical CPU cores across two Intel Sapphire Rapids processors, with an InfiniBand NDR200 interconnect~\cite{mn5_bsc}. The TenSyGrid version was held fixed within each benchmark. The one-node concurrency pilot used an earlier version than the production assessment and the multinode pilot. Following Hoefler and Belli~\cite{hoefler2015benchmarking}, the multinode protocol fixes the submitted workload, engine revision and numerical tolerances. The protocol records job elapsed time, master's processing time, task durations, master persistence time and allocated node-hours. Queue time is recorded separately. Results distinguish directly evaluated cases from resolved classifications, including inherited failures. The reduction in task count from pruning and the speedup for a fixed set of submitted tasks are reported separately.
 
-For a fixed workload and a measured one-node baseline, define
+For a fixed workload, let $T(n)$ be the median master processing time over runs on $n$ nodes. Speedup and parallel efficiency are
 \begin{equation}
 S(n)=\frac{T(1)}{T(n)}, \qquad E(n)=\frac{S(n)}{n}.
 \end{equation}
-The same per-node settings are required for this comparison. A sequential execution of the same calculations provides a separate algorithmic baseline where practical. Compare task resource requests and persistence batch sizes independently. Repeat measurements sufficiently to report variability and retain the distribution of numerical outcomes so that runtime differences cannot be mistaken for equivalent scientific coverage.
+The comparison uses identical per-node settings and three runs per node count to measure variability. The timing comparison also checks agreement in contingency diagnoses and computed modes.
 
-The planned 20-node application run was cancelled before execution to prioritize modal validation; it provides no performance measurement. A subsequent study should begin with a small geometric sequence of node counts and extend only while there is enough work per worker. If the 118-bus catalogue cannot exercise the modal stages, select an additional documented dynamic case. Increasing contingency order alone cannot repair model incompatibility or validate full-workflow scaling.
+The multinode experiment compares one and two nodes on a fixed workload of 32 IEEE 118-bus cases that reach modal analysis.
 
 \section{IEEE 118-Bus Results and Performance Evaluation}
 \subsection{Supporting Numerical Verification}
 An analytical scalar reference and a 9-bus network were used for development and numerical checks. The scalar reference recovers stable and unstable signs with approximately first-order exponent convergence under the current tangent-history initialization. The 9-bus checks show sensitivity of periodic closure to time step and simulated duration, and compare selected eigenpairs with the dense spectrum of the same discrete operator. Detailed development measurements are retained in the project documentation. They do not establish numerical accuracy or physical validity for the IEEE 118-bus case.
 
 \subsection{118-Bus Base-Case Verification}
-This subsection remains pending resolution of the EMT connection-validation issue. Before contingency results are interpreted, the 118-bus base case must demonstrate EMT initialization and convergence, adequate periodic closure, and modal checks under time-step and simulated-duration refinement. The periodicity criterion and interpretation of nearly neutral modes must be justified for this model.
+The base case completed EMT initialization and a one-period capture at both 600 and 1,200 steps per period. The scaled state closure error decreased from $1.54\times10^{-5}$ to $3.86\times10^{-6}$, and the dominant real exponent was about $+32.07~\mathrm{s}^{-1}$, with an absolute change of $6.52\times10^{-3}~\mathrm{s}^{-1}$. These two runs use the same tangent formulation. A separate calculation at 600 steps with a consistent DAE tangent obtained $+32.08~\mathrm{s}^{-1}$. A nonlinear EMT perturbation of that trajectory gave an exponent within $0.01~\mathrm{s}^{-1}$ of the predicted value for each of the two tested perturbation magnitudes. With the TenSyGrid revision used for the N--1 pilot, a one-mode Arnoldi run at 600 steps reproduced the earlier consistent-tangent exponent within $2.56\times10^{-10}~\mathrm{s}^{-1}$. Its relative eigenpair residual was $2.21\times10^{-11}$.
 
 \subsection{Contingency Outcomes and Coverage}
-Results for the 239 single and 28,441 unique double outages remain pending. The final analysis will report coverage by numerical stage, observed security failures, unresolved cases and component vulnerability with its coverage bounds. Small-system development checks are excluded from these application results.
+Figure~\ref{fig:ieee118-screening} locates the branch outages that stopped at connectivity or power flow and the generator outage that stopped at EMT initialization.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/ieee118_screening.pdf}
+\caption{Schematic of the original IEEE 118-bus input. Each highlight represents a separate single outage. Bus placement follows a graph layout.}
+\label{fig:ieee118-screening}
+\end{figure}
+
+The connectivity check covered all 239 single outages, of which nine separated the network into islands. The largest nominal demands outside the reference-bus island were 25~MW for line 110--112, 21~MW for line 12--117 and 21~MW for line 85--86. These values describe load separation from the reference island. Determining how much load remains served would require assessing each island independently. Of the 230 cases that proceeded to balanced power flow, one failed to converge and 229 converged. Under the conditioned policy, the connectivity results exclude 2,106 double outages and the power-flow result excludes a further 229. Together they account for 2,335 of 28,441 double outages, or 8.2\%, before EMT or modal screening of the remaining single outages.
+
+In two single-outage pilots comprising 16 distinct cases, all cases yielded growing modes, with real exponents from $+27.99$ to $+35.19~\mathrm{s}^{-1}$. These cases were selected for numerical verification and do not estimate the catalogue-wide rate of instability. Case 203 had the smallest growing exponent in this sample. Increasing its resolution from 600 to 1,200 steps per period changed the exponent of about $+27.99~\mathrm{s}^{-1}$ by $1.53\times10^{-5}~\mathrm{s}^{-1}$, and the scaled state closure error decreased from $1.27\times10^{-5}$ to $3.17\times10^{-6}$. The refined eigenpair residual was $4.02\times10^{-10}$. For double-outage case 28647, the dominant exponent obtained by Arnoldi and by a dense solve of the same projected operator differed by $3.45\times10^{-10}~\mathrm{s}^{-1}$. This comparison validates the selected mode for the captured trajectory.
+
+Case 28647 also provides a direct check of a screening decision. Its two constituent single outages both yielded growing modes, and direct assessment of the double outage confirmed a growing mode. The simultaneous outage of both parallel circuits between buses 56 and 59 (case 17950) provides a second direct check. The single outages had exponents of $+32.11$ and $+32.12~\mathrm{s}^{-1}$, and the double outage yielded $+32.18~\mathrm{s}^{-1}$ with a relative eigenpair residual of $4.81\times10^{-11}$. Case 28046, which disconnects generator \texttt{66\_1} and transformer 65--66, also yielded a growing mode during direct assessment ($+30.97~\mathrm{s}^{-1}$). The single outage of line 65--68 produced power-flow nonconvergence. Direct balanced power-flow checks of five double outages pairing that line with another branch incident on bus 65 or 68 also failed to converge. Each of the five networks remained connected. A separate pilot illustrates a different outcome for case 28008. One constituent single outage had a verified growing mode, but direct EMT initialization of the double outage failed after a converged power flow. The screening policy would assign an inherited failure in that pilot, while the direct modal outcome remains unresolved. These selected cases illustrate the difference between inherited and directly verified failures.
+
+The direct static assessment also identifies effects that emerge only in combination. Disconnecting either line 1--2 or line 1--3 individually leaves the network connected, with converged power flow and no new voltage violations. Their simultaneous outage (case 240) forms islands and places about 54~MW of nominal demand outside the reference-bus island. In case 414, disconnecting line 1--2 and generator \texttt{4\_1} passes the available static checks, while direct EMT and Floquet analysis yields a growing exponent of $+30.90~\mathrm{s}^{-1}$ with a relative eigenpair residual of $1.16\times10^{-10}$.
+
+We then selected three additional double outages that passed the static checks, one each for a line pair, a generator and transformer pair, and a generator pair. The simultaneous outages of lines 70--71 and 70--74 (case 20296), generator \texttt{4\_1} and transformer 63--59 (case 26721), and generators \texttt{6\_1} and \texttt{8\_1} (case 26728) yielded growing exponents of $+31.91$, $+31.96$ and $+29.38~\mathrm{s}^{-1}$, respectively. All three converged through balanced power flow and EMT capture. With 600 steps per period and one mode requested, the maximum relative eigenpair residual was $3.03\times10^{-10}$ or less, and the scaled state closure error stayed below $1.57\times10^{-5}$. The latter two pairs also met all bus-voltage limits evaluated in the census. These selected cases demonstrate that the static checks can pass at post-outage operating points with a growing mode. The selection by component type precludes estimating how often this occurs across the catalogue.
+
+The production pass completed the remaining 212 single outages and recovered a growing mode in each. Across the 228 single outages with verified growing modes, the real exponents ranged from $+27.92$ to $+91.30~\mathrm{s}^{-1}$. The largest relative eigenpair residual was $6.66\times10^{-10}$. For the largest exponent (case 89), refining from 600 to 1,200 steps per period changed the exponent of about $+91.30~\mathrm{s}^{-1}$ by $1.24\times10^{-4}~\mathrm{s}^{-1}$, and the scaled state closure error decreased from $2.58\times10^{-5}$ to $6.47\times10^{-6}$. The refined eigenpair residual was $5.30\times10^{-13}$. At 600 steps, Arnoldi and dense eigenanalysis of the same projected operator agreed within $1.48\times10^{-11}~\mathrm{s}^{-1}$ for this case. For case 89, the growth multipliers measured over one period in paired nonlinear EMT trajectories agreed with the Floquet prediction to within $1.5\times10^{-5}$ relative error at both perturbation magnitudes. One outage of the reference-bus generator retained a converged balanced power flow. In that case the reference bus retained a net power injection in the flow solution after the outage removed its only active injection device. The assembled EMT equations rejected the resulting current imbalance during initialization. The workflow records this case as unresolved and retains the initialization diagnostic.
+
+\begin{table}[t]
+\caption{Assessment Coverage of the 118-Bus Catalogue}
+\label{tab:case-coverage}
+\centering
+\begin{tabular}{lrr}
+\hline
+Outcome & N--1 & N--2 \\
+\hline
+Total & 239 & 28,441 \\
+Failures from direct assessment & 238 & 0 \\
+Failures assigned by screening & 0 & 28,441 \\
+Stable outcomes & 0 & 0 \\
+Unresolved outcomes & 1 & 0 \\
+Resolved coverage (\%) & 99.6 & 100 \\
+\hline
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:case-coverage} separates direct and inherited outcomes. All 28,441 double outages contain at least one of the 238 failed single outages. In order of screening priority, 2,106 pairs inherit islanding, 229 inherit power-flow nonconvergence, and 26,106 inherit modal failure. The production pipeline therefore submits zero double-outage simulations. Resolved diagnostic coverage is 28,679 of 28,680 cases under the policy. The 100\% diagnostic coverage for N--2 comes entirely from inheritance. The separately assessed numerical checks of selected double outages are outside the production tally.
+
+\subsection{Component Vulnerability Results}
+Table~\ref{tab:component-vulnerability} gives the bounds on the failure fraction at each outage level. For all 239 components, all 238 companion outages have severity one under the screening policy. The single outage is a resolved failure for 238 components and remains unresolved for generator \texttt{65\_1}. Across both levels, that generator has 238 classified failures in 239 cases, giving an interval of 99.6--100\%. The equal N--2 fractions reflect the screening classifications at this operating point.
+
+\begin{table}[t]
+\caption{118-Bus Failure Fractions by Component Group}
+\label{tab:component-vulnerability}
+\centering
+\begin{tabular}{lcc}
+\hline
+Component & N--1 (\%) & N--2 (\%) \\
+\hline
+Resolved N--1 (238) & 100 & 100 \\
+Generator \texttt{65\_1} (1) & [0, 100] & 100 \\
+\hline
+\end{tabular}
+\end{table}
+
+\subsection{Direct Static Component Ranking}
+The census directly assessed all 28,680 cases. Relative to the base case, 207 single and 21,185 double outages passed the available static checks. Among the double outages, 2,180 formed islands, 282 produced power-flow nonconvergence and 4,794 introduced a voltage-limit violation after the flow converged. These counts report the first failed static check for each case. The run completed the static classification for every case.
+
+Twelve components had a static issue in all 239 cases involving their outage. Table~\ref{tab:static-ranking} shows examples from this group and the two highest-scoring components whose single outages passed. Nominal demand outside the reference island is the impact used to select the illustrated companion among islanded pairs. A companion may itself cause islanding when outaged alone.
+
+\begin{table*}[t]
+\caption{Overall Static Index for Selected Components and Their Highest-Impact Islanding Companions}
+\label{tab:static-ranking}
+\centering
+\begin{tabular}{llrllr}
+\hline
+Component & Single-outage result & Static index & Companion & Pair ID & Separated demand (MW) \\
+\hline
+Line 110--112 & Islanding & 100\% & Line 12--117 & 4305 & 46.23 \\
+Line 30--38 & New voltage violation & 100\% & Line 110--112 & 10087 & 25 \\
+Line 65--68 & PF nonconvergence & 100\% & Line 110--112 & 19570 & 25 \\
+Line 70--71 & Passes available checks & 32.6\% & Line 110--112 & 20359 & 25 \\
+Line 71--72 & Passes available checks & 32.6\% & Line 110--112 & 20740 & 25 \\
+\hline
+\end{tabular}
+\end{table*}
+
+We also examined the 21,321 pairs whose two single outages passed the static checks. Of these pairs, 296 failed a direct static check (70 islanding, three power-flow nonconvergence and 223 new voltage violations). Figure~\ref{fig:static-interactions} compares the single outages that separate nominal demand and the components with the highest frequency of problems among these pairs. Lines 70--71 and 71--72 each produced a static issue with 46 of 206 eligible companions (22.3\%). Their simultaneous outage forms islands, as does pairing either one with line 24--72. The index and the pair outcomes describe the supplied operating point and the available static checks. The modal examples illustrate a distinct source of vulnerability within this catalogue.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/ieee118_static_interactions.pdf}
+\caption{Direct static outcomes in the IEEE 118-bus model. The right panel ranks components among pairs for which both single outages passed the static checks. Its denominator is 206 companion outages per component.}
+\label{fig:static-interactions}
+\end{figure*}
 
 \subsection{Parallel Performance}
-Controlled measurements on the 118-bus workload remain pending. They will compare end-to-end runtime, task-cost distributions, resource efficiency and persistence overhead for the same fixed catalogue and numerical settings. A workload blocked before EMT cannot establish modal-workflow performance. If the 118-bus case does not provide enough work for larger allocations, the reported scaling range will be limited accordingly.
+The one-node pilot used the same 14 cases and requested four computing units per task. The two runtime configurations made four and eight CPU slots available to workers on the master node, respectively. Raising concurrency from one to two tasks reduced processing time from 2,238 to 1,134 seconds, a factor of 1.97. Both runs committed all 14 results and produced identical diagnoses and identical exponents for the ten cases that returned modes. Slurm recorded elapsed times of 2,278 and 1,174 seconds, respectively, including runtime startup and shutdown. Database persistence accounted for less than 0.1 seconds in each run. Each configuration ran once on a separate node allocation. Risk postprocessing was disabled in both runs.
+
+The production pass processed 212 modal single outages on one node with 16 worker CPU slots and four computing units per task. Slurm recorded 19,155~s, including 19,034~s of master processing. The master committed one result per transaction and spent 1.6~s in persistence (less than 0.01\% of processing time). Median task times were 317~s for 161 line outages, 502~s for 47 generator outages and 277~s for four transformer outages. In this workload, the median Floquet operator build time was 121~s, and median Arnoldi time was 9~s.
+
+In the seven-case modal pilot, the median time per case was 121 seconds to build the Floquet operator and 9 seconds for Arnoldi. In a separate profile of case 1 with 600 time steps, Jacobian evaluations consumed 117.4 of the 121.3 seconds of operator construction, while the sparse factorizations took 3.8 seconds. This profile identifies a candidate for further optimization. The reported results use the existing Jacobian evaluator. An initial 16-case pilot gave a processing speedup of 1.92 on two nodes.
+
+The repeated benchmark evaluated the same 32 modal single outages in each run, with 16 worker CPU slots per node and four computing units per task. The six runs started concurrently on disjoint node allocations, with an independent database and initialization cache for each run. Table~\ref{tab:node-benchmark} reports medians and the observed ranges for the time measurements. Using the median processing times, two nodes achieved a speedup of 1.96 and a parallel efficiency of 97.9\%. Median allocated node-hours increased by about 5\%. All six runs produced the same diagnoses for all 32 cases, and the maximum pairwise difference between reported exponents was $3.00\times10^{-10}~\mathrm{s}^{-1}$.
+
+\begin{table}[t]
+\caption{Fixed 32-Case Modal Workload, Three Runs per Configuration}
+\label{tab:node-benchmark}
+\centering
+\begin{tabular}{lcc}
+\hline
+Metric & 1 node & 2 nodes \\
+\hline
+Processing time (s) & 1,759 [1,758, 1,763] & 899 [897, 915] \\
+Slurm elapsed (s) & 1,798 [1,798, 1,809] & 944 [933, 953] \\
+Allocated node-hours & 0.50 & 0.52 \\
+\hline
+\end{tabular}
+\end{table}
 
 \section{Discussion and Limitations}
-A combined power-systems and HPC paper needs both scientifically interpretable outputs and computational evidence beyond the use of a parallel runtime. The present workflow provides an experimental baseline; whether finer task granularity or resource-aware execution improves it remains to be established. The original operating configuration and numerical acceptance rules must remain fixed across these comparisons.
+The current distributed execution submits one task per simulated contingency. PyCOMPSs distributes ready tasks among the workers in the allocated nodes. The coordinator uses the outcomes of single outages to determine which double-outage tasks are submitted. Future work could release a double-outage task as soon as its screening decision is available and measure whether overlapping the two stages improves worker utilization.
 
-Application coverage, generic dynamic-model assumptions, selected-mode analysis and illustrative component weights limit the conclusions that can be drawn. These limitations also determine which performance experiments represent the intended application. Large contingency counts alone establish neither a large dynamic workload nor a novel HPC method.
+Application coverage, generic dynamic-model assumptions and selected-mode analysis limit the conclusions that can be drawn. Historical transmission outage records show that multiple line outages concentrate in certain network patterns~\cite{zhou2024}. The reported fractions describe the enumerated configurations under their respective assessment criteria. The modal checks on selected double outages establish the presence of growing modes in those configurations. Estimating their prevalence would require broader modal coverage. The performance results apply to the fixed 32-case workload and the tested node counts.
+
+The supplied base-case dispatch limits the physical interpretation of the modal results. The active power setpoints away from the reference bus total approximately 9,174 MW, against a nominal demand of 3,727 MW. The converged balanced flow accounts for the excess through about 913 MW of branch losses and 4,533 MW of absorption at the reference generator. Its reactive injection is approximately 1,682 MVAr, above the 366 MVAr upper limit recorded in the input. The workflow retains this operating configuration to assess the supplied model. The modes and performance measurements characterize that computed operating point, whose operational feasibility has not been established. The base case already has a verified growing mode. The component index therefore quantifies vulnerability of the computed post-outage states. Assessing the incremental modal effect of a specific outage would require matching modes against the base case.
 
 \section{Conclusion}
 \label{conclusion}
-The manuscript is being developed around a unified application and workflow study: exhaustive contingency assessment with explicit numerical coverage, task-based execution and resumable result management. Final conclusions on scalability, resource efficiency and component vulnerability are deferred until the numerical validation and controlled performance experiments are complete.
+The workflow combines staged contingency assessment, task-based execution and resumable result management. On the supplied IEEE 118-bus model it resolved 238 of 239 single outages and assigned inherited failures to all 28,441 double outages under the screening policy. The base case already exhibited a growing mode, and the inherited double-outage classifications gave the same N--2 failure fraction for all components. The direct static census differentiated components and found 296 double outages with static problems after both constituent single outages passed their static checks. Four selected double outages passed the available static checks and exhibited growing modes. For the fixed workload of 32 modal cases, two nodes achieved a median processing speedup of 1.96 with agreement in all diagnoses across three repetitions per configuration.
 
 \section*{Acknowledgment}
 \label{acknowledgement}
@@ -142,121 +270,88 @@ The Project TED2021-130351B-C21 (HP2C-DT) is funded by MICIU/AEI/10.13039/501100
 \bibliographystyle{IEEEtran}
 \begin{thebibliography}{99}
 
-\bibitem{chen2018framework}
-Y.~Chen, B.~J.~Palmer, P.~Sharma, Y.~Yuan, B.~Mathew, and Z.~Huang,
-``A High Performance Computational Framework for Dynamic Security Assessment under Uncertainty,''
-in \emph{IEEE Electronic Power Grid (eGrid)}, 2018.
-doi: \href{https://doi.org/10.1109/eGRID.2018.8598684}{10.1109/eGRID.2018.8598684}.
-
-
-
-\bibitem{Breton2025}
-J.~Breton, J.~Jaskolka, and G.~O.~M.~Yee,
-``An approach to determine a system's behavioral security posture''
-in \emph{Foundations and Practice of Security},
-K.~Adi, S.~Bourdeau, C.~Durand, V.~Viet Triem Tong, A.~Dulipovici, 
-Y.~Kermarrec, and J.~Garcia-Alfaro, Eds.
-Cham, Switzerland: Springer Nature Switzerland, 2025, pp.~94--110.
-doi: \href{https://doi.org/10.1007/978-3-031-87499-4_7}{10.1007/978-3-031-87499-4\_7}.
-
-\bibitem{entsoe_28apr2025}
-European Network of Transmission System Operators for Electricity (ENTSO-E),
-``Grid Incident in Spain and Portugal on 28 April 2025,''
-Public report, Oct. 2025.
-[Online]. Available:
-\url{https://eepublicdownloads.blob.core.windows.net/public-cdn-container/clean-documents/Publications/2025/entso-e_incident_report_ES-PT_April_2025_06.pdf}
-
-\bibitem{stability_2023}
-Y. Gu and T. C. Green, 
-``Power System Stability With a High Penetration of Inverter-Based Resources,'' 
-in \emph{Proceedings of the IEEE}, vol.~111, no.~7, pp.~832-853, July 2023, 
-doi: \href{https://doi.org/10.1109/JPROC.2022.3179826}{10.1109/JPROC.2022.3179826}.
-
-\bibitem{billinton1994reliability}
-R.~Billinton and R.~N.~Allan, \emph{Reliability Evaluation of Power Systems}, New York: Springer, 1996,
-doi: \href{https://doi.org/10.1007/978-1-4899-1860-4}{10.1007/978-1-4899-1860-4}.
-
-\bibitem{ieee_rts96}
-Reliability Test System Task Force of the Application of Probability Methods Subcommittee, ``The IEEE Reliability Test System-1996,'' \emph{IEEE Transactions on Power Systems}, vol. 14, no. 3, pp. 1010--1020, Aug. 1999,
-doi: \href{https://doi.org/10.1109/59.780914}{10.1109/59.780914}.
-
-\bibitem{agreira}
-C. I. F. Agreira, S. M. F. de Jesus, S. L. de Figueiredo, C. M. Ferreira, J. A. D. Pinto i F. P. M. Barbosa, 
-“Probabilistic Steady-State Security Assessment of an Electric Power System Using a Monte Carlo Approach,” 
-en \emph{Proceedings of the 41st International Universities Power Engineering Conference}, 2006, vol. 2, pp. 408-411. 
-doi: \href{https://doi.org/10.1109/UPEC.2006.367509}{10.1109/UPEC.2006.367509}.
-
-\bibitem{perkin}
-S.~Perkin, C.~Hamon, R.~Kristjansson, H.~Stefansson and P.~Jensson,
-``Framework for trajectory-based probabilistic security assessment of power systems,''
-\emph{IET Generation, Transmission \& Distribution}, 
-vol.~13, no.~7, pp.~1088--1094, Mar. 2019,
-doi: \href{https://doi.org/10.1049/iet-gtd.2018.5396}{10.1049/iet-gtd.2018.5396}.
-
-\bibitem{PSA_1_Pereira}
-E.~J.~da~S.~Pereira, J.~T.~Pinho, M.~A.~B.~Galhardo, and W.~N.~Macêdo,
-``Methodology of risk analysis by Monte Carlo Method applied to power generation with renewable energy,''
-\emph{Renewable Energy}, vol.~69, pp.~347--355, Sep. 2014.
-doi: \href{http://dx.doi.org/10.1016/j.renene.2014.03.054}{10.1016/j.renene.2014.03.054}.
-
-\bibitem{shahzad}
-U.~Shahzad and S.~Asgarpoor,
-``Probabilistic risk assessment of an active distribution network using Monte Carlo simulation approach,''
-in \emph{Proc. North American Power Symposium (NAPS)}, 2019, pp.~1--6.
-doi: \href{https://doi.org/10.1109/NAPS46351.2019.9000225}{10.1109/NAPS46351.2019.9000225}.
-
-\bibitem{donde}
-V.~Donde, V.~Lopez, B.~C.~Lesieutre, A.~Pinar, C.~Yang and J.~Meza,
-``Severe multiple contingency screening in electric power systems,''
-\emph{IEEE Transactions on Power Systems}, 
-vol.~23, no.~2, pp.~406--417, May 2008,
-doi: \href{https://doi.org/10.1109/TPWRS.2008.919243}{10.1109/TPWRS.2008.919243}.
-
-\bibitem{contingency_screening_islanding}
-X. Zheng, S. Kotamarty, K. Thuerwaechter, A. Lee, S. H. Huang, and L. Xie,
-``A Generalized Approach to Contingency Screening with System Islanding,''
-doi: \href{https://hdl.handle.net/10125/102973}{10.24251/HICSS.2023.342}.
-
-\bibitem{bu}
-S.~Q.~Bu, W.~Du and H.~F.~Wang,
-``Probabilistic analysis of small-signal stability of power systems, a survey,''
-in \emph{Proc. Int. Conf. on Sustainable Power Generation and Supply (SUPERGEN 2012)}, 
-Hangzhou, China, Jan. 2012,
-doi: \href{https://www.researchgate.net/publication/261020926_Probabilistic_analysis_of_small-signal_stability_of_power_systems_-_A_survey}{10.1049/cp.2012.1830}.
-
-\bibitem{tabrizchi}
-A.~M.~Tabrizchi and M.~M.~Rezaei,
-``Probabilistic small-signal stability analysis of power systems based on Hermite polynomial approximation,''
-\emph{SN Applied Sciences}, 
-vol.~3, no.~9, art.~784, 2021,
-doi: \href{https://doi.org/10.1007/s42452-021-04765-4}{10.1007/s42452-021-04765-4}.
-
-\bibitem{arevalo_sstoolbox}
-J.~Arévalo-Soler, D.~Moutevelis, E.~Mateu-Barriendos, O.~Alican,
-C.~Collados-Rodr\'iguez, M.~Cheah-Ma\~ne, E.~Prieto-Araujo, and O.~Gomis-Bellmunt,
-``A Matlab-based Toolbox for Automatic EMT Modeling and Small-Signal Stability Analysis of Modern Power Systems,''
-arXiv:2506.22201, 2025.
-[Online]. Available: \url{https://arxiv.org/abs/2506.22201}
-
 \bibitem{konstantelos2017}
 I.~Konstantelos, G.~Jamgotchian, S.~H.~Tindemans, P.~Duchesne, S.~Cole, C.~Merckx, G.~Strbac, and P.~Panciatici,
 ``Implementation of a Massively Parallel Dynamic Security Assessment Platform for Large-Scale Grids,''
 \emph{IEEE Transactions on Smart Grid}, vol.~8, no.~3, pp.~1417--1426, May 2017.
 doi: \href{https://doi.org/10.1109/TSG.2016.2606888} {10.1109/TSG.2016.2606888}.
 
-\bibitem{veragrid}
-S. Peñate Vera, J. Fanals i Batllori, C. Alegre, benceszirbik, A. Blanco Castro, 
-M. Lavoie, Q. Moya, L. Raiyan, B. Lüers, fernpos, M. Zsebeházi, J. Soler, 
-ManuelNvro, ramferan, C. E. Fray, jag0nzalez, J. Gorcs, mmutto, 
-peterkulik-navitasoft, R. Yu, 
-``SanPen/VeraGrid: 5.4.0 VeraGrid first release (v5.4.0-veragrid),'' Zenodo, 2025. 
-DOI: 10.5281/zenodo.16971840. [Online]. Available: \url{https://doi.org/10.5281/zenodo.16971840}
+\bibitem{chen2018framework}
+Y.~Chen, B.~J.~Palmer, P.~Sharma, Y.~Yuan, B.~Mathew, and Z.~Huang,
+``A High Performance Computational Framework for Dynamic Security Assessment under Uncertainty,''
+in \emph{Proc. IEEE Electronic Power Grid (eGrid)}, 2018, pp.~1--5.
+doi: \href{https://doi.org/10.1109/eGRID.2018.8598684}{10.1109/eGRID.2018.8598684}.
 
-\bibitem{pena2017extended}
-I.~Pena, C.~B.~Martinez-Anido, and B.-M.~Hodge,
-``An extended IEEE 118-bus test system with high renewable penetration,''
-\emph{IEEE Transactions on Power Systems}, vol.~33, no.~1, pp.~281--289, 2018
-doi: \href{https://doi.org/10.1109/TPWRS.2017.2695963}{10.1109/TPWRS.2017.2695963}.
+\bibitem{jin2016gridpack}
+S.~Jin, Y.~Chen, R.~Diao, Z.~Huang, W.~Perkins, and B.~Palmer,
+``Power grid simulation applications developed using the GridPACK high performance computing framework,''
+\emph{Electric Power Systems Research}, vol.~141, pp.~22--30, Dec.~2016.
+doi: \href{https://doi.org/10.1016/j.epsr.2016.06.024}{10.1016/j.epsr.2016.06.024}.
+
+\bibitem{chen2012loadbalance}
+Y.~Chen, Z.~Huang, and M.~Rice,
+``Evaluation of Counter-Based Dynamic Load Balancing Schemes for Massive Contingency Analysis on Over 10,000 Cores,''
+in \emph{Proc. SC Companion: High Performance Computing, Networking, Storage and Analysis}, 2012, pp.~341--346.
+doi: \href{https://doi.org/10.1109/SC.Companion.2012.53}{10.1109/SC.Companion.2012.53}.
+
+\bibitem{rossi2026datagen}
+F.~Rossi, M.~Garcia Lorenzo, E.~Iraola de Acevedo, E.~Mateu Barriendos,
+V.~Albernaz Lacerda, F.~Lordan-Gomis, R.~Badia, and E.~Prieto-Araujo,
+``Data generation for stability studies of power systems with high penetration of inverter-based resources,''
+\emph{International Journal of Electrical Power \& Energy Systems},
+vol.~178, Art. no.~111931, 2026,
+doi: \href{https://doi.org/10.1016/j.ijepes.2026.111931}{10.1016/j.ijepes.2026.111931}.
+
+\bibitem{iraola2026hp2cdt}
+E.~Iraola, M.~Garc\'ia-Lorenzo, F.~Lordan-Gomis, F.~Rossi, E.~Prieto-Araujo, and R.~M.~Badia,
+``HP2C-DT: High-Precision High-Performance Computer-enabled Digital Twin,''
+\emph{Future Generation Computer Systems}, vol.~180, Art. no.~108333, Jul.~2026.
+doi: \href{https://doi.org/10.1016/j.future.2025.108333}{10.1016/j.future.2025.108333}.
+
+\bibitem{donde}
+V.~Donde, V.~L\'opez, B.~C.~Lesieutre, A.~Pinar, C.~Yang, and J.~Meza,
+``Severe multiple contingency screening in electric power systems,''
+\emph{IEEE Transactions on Power Systems},
+vol.~23, no.~2, pp.~406--417, May 2008,
+doi: \href{https://doi.org/10.1109/TPWRS.2008.919243}{10.1109/TPWRS.2008.919243}.
+
+\bibitem{kaplunovich2016}
+P.~Kaplunovich and K.~Turitsyn,
+``Fast and Reliable Screening of N-2 Contingencies,''
+\emph{IEEE Transactions on Power Systems}, vol.~31, no.~6, pp.~4243--4252, Nov.~2016.
+doi: \href{https://doi.org/10.1109/TPWRS.2015.2510586}{10.1109/TPWRS.2015.2510586}.
+
+\bibitem{contingency_screening_islanding}
+X.~Zheng, S.~Kotamarty, K.~Thuerwaechter, A.~Lee, S.~H.~Huang, and L.~Xie,
+``A Generalized Approach to Contingency Screening with System Islanding,''
+in \emph{Proc. 56th Hawaii Int. Conf. System Sciences (HICSS)}, 2023, pp.~2786--2795.
+doi: \href{https://doi.org/10.24251/HICSS.2023.342}{10.24251/HICSS.2023.342}.
+
+\bibitem{cheahmane2023}
+M.~Cheah-Ma\~ne, A.~Egea-Alvarez, E.~Prieto-Araujo, H.~Mehrjerdi,
+O.~Gomis-Bellmunt, and L.~Xu,
+``Modeling and analysis approaches for small-signal stability assessment of power-electronic-dominated systems,''
+\emph{WIREs Energy and Environment}, vol.~12, no.~1, Art. no.~e453, 2023.
+doi: \href{https://doi.org/10.1002/wene.453}{10.1002/wene.453}.
+
+\bibitem{arevalo_sstoolbox}
+J.~Ar\'evalo-Soler, D.~Moutevelis, E.~Mateu-Barriendos, O.~Alican,
+C.~Collados-Rodr\'iguez, M.~Cheah-Ma\~ne, E.~Prieto-Araujo, and O.~Gomis-Bellmunt,
+``A Matlab-Based Toolbox for Automatic EMT Modeling and Small-Signal Stability Analysis of Hybrid AC/DC Power Systems,''
+\emph{IEEE Open Access Journal of Power and Energy}, vol.~13, pp.~762--775, 2026.
+doi: \href{https://doi.org/10.1109/OAJPE.2026.3726306}{10.1109/OAJPE.2026.3726306}.
+
+\bibitem{thams2020}
+F.~Thams, A.~Venzke, R.~Eriksson, and S.~Chatzivasileiadis,
+``Efficient Database Generation for Data-Driven Security Assessment of Power Systems,''
+\emph{IEEE Transactions on Power Systems}, vol.~35, no.~1, pp.~30--41, Jan.~2020.
+doi: \href{https://doi.org/10.1109/TPWRS.2018.2890769}{10.1109/TPWRS.2018.2890769}.
+
+\bibitem{graciacalvo2025preprint}
+A.~Gracia-Calvo, F.~Rossi, E.~Iraola, J.~C.~Olives-Camps, and E.~Prieto-Araujo,
+``High-performance computing enabled contingency analysis for modern power networks,''
+arXiv:2512.08465v1, Dec.~2025.
+[Online]. Available: \url{https://arxiv.org/abs/2512.08465v1}.
 
 \bibitem{pycompss_softx}
 R.~M.~Badia, J.~Conejero, C.~Díaz, J.~Ejarque, D.~Lezzi, F.~Lordan,
@@ -273,31 +368,61 @@ vol. 31, no. 1, pp. 66--82,
 Jan. 2017,
 doi: \href{https://doi.org/10.1177/1094342015594678}{10.1177/1094342015594678}.
 
-\bibitem{pal2006}
-B. C. Pal and B. Chaudhuri, \emph{Robust Control in Power Systems}, Springer, 2005.
-doi: \href{https://doi.org/10.1007/b136490}{10.1007/b136490}.
+\bibitem{uw_ieee118_archive}
+R.~Christie, ``118 Bus Power Flow Test Case,'' \emph{Power Systems Test
+Case Archive}, University of Washington, May 1993. [Online]. Available:
+\url{https://www2.ee.washington.edu/research/pstca/pf118/pg_tca118bus.htm}.
 
-\bibitem{sperstad_vulnerability_graph}
-I. B. Sperstad, E. H. Solvang and S. H. Jakobsen,
-“A graph-based modelling framework for vulnerability analysis of critical sequences of events in power systems,”
-\emph{International Journal of Electrical Power \& Energy Systems}, 
-vol.~124, art.~106408, Feb. 2021,
-doi: \href{https://doi.org/10.1016/j.ijepes.2020.106408}{10.1016/j.ijepes.2020.106408}.
+\bibitem{veragrid_emt}
+VeraGrid, ``EMT Small-Signal Stability: Floquet Analysis,'' \emph{VeraGrid Documentation}.
+[Online]. Available: \href{https://veragrid.readthedocs.io/en/latest/md_source/small_signal_stability_emt.html}{VeraGrid EMT Floquet documentation}.
 
-\bibitem{tarjan}
-R.~Tarjan,
-\emph{Depth-first search and linear graph algorithms},
-SIAM Journal on Computing, \textbf{1}(2), pp. 146--160, 1972.
-doi: \href{https://doi.org/10.1137/0201010}{10.1137/0201010}.
+\bibitem{garcia2022}
+N.~Garcia, M.~L.~Romero-Munoz, and E.~Acha,
+``Jacobian-Free Poincar\'e-Krylov Method to Determine the Stability of Periodic Orbits of Electric Power Systems,''
+\emph{IEEE Transactions on Power Systems}, vol.~37, no.~1, pp.~429--442, Jan.~2022.
+doi: \href{https://doi.org/10.1109/TPWRS.2021.3091405}{10.1109/TPWRS.2021.3091405}.
 
-\bibitem{nord4_bsc}
-Barcelona Supercomputing Center (BSC),
-``Nord4 overview,''
-[Online]. Available: \url{https://www.bsc.es/supportkc/docs/Nord4/overview/}
-[Accessed: Nov.~20, 2025].
+\bibitem{lehoucq1998}
+R.~B.~Lehoucq, D.~C.~Sorensen, and C.~Yang,
+\emph{ARPACK Users' Guide: Solution of Large-Scale Eigenvalue Problems with Implicitly Restarted Arnoldi Methods}.
+Philadelphia, PA, USA: SIAM, 1998.
+doi: \href{https://doi.org/10.1137/1.9780898719628}{10.1137/1.9780898719628}.
 
+\bibitem{weckesser2018}
+T.~Weckesser and T.~Van Cutsem,
+``Identifying Plausible Harmful N-k Contingencies: A Practical Approach Based on Dynamic Simulations,''
+in \emph{Proc. Power Systems Computation Conference (PSCC)}, 2018.
+doi: \href{https://doi.org/10.23919/PSCC.2018.8442654}{10.23919/PSCC.2018.8442654}.
 
+\bibitem{ni2003}
+M.~Ni, J.~D.~McCalley, V.~Vittal, and T.~Tayyib,
+``Online Risk-Based Security Assessment,''
+\emph{IEEE Transactions on Power Systems}, vol.~18, no.~1, pp.~258--265, Feb.~2003.
+doi: \href{https://doi.org/10.1109/TPWRS.2002.807091}{10.1109/TPWRS.2002.807091}.
 
+\bibitem{perkin}
+S.~Perkin, C.~Hamon, R.~Kristjansson, H.~Stefansson, and P.~Jensson,
+``Framework for trajectory-based probabilistic security assessment of power systems,''
+\emph{IET Generation, Transmission \& Distribution},
+vol.~13, no.~7, pp.~1088--1094, 2019,
+doi: \href{https://doi.org/10.1049/iet-gtd.2018.5396}{10.1049/iet-gtd.2018.5396}.
+
+\bibitem{mn5_bsc}
+Red Espa\~nola de Supercomputaci\'on, ``MareNostrum 5 -- BSC.''
+[Online]. Available: \href{https://res2.bsc.es/en/about-res/nodes/marenostrum-5-bsc}{RES MareNostrum 5 technical specifications}.
+
+\bibitem{hoefler2015benchmarking}
+T.~Hoefler and R.~Belli,
+``Scientific benchmarking of parallel computing systems: Twelve ways to tell the masses when reporting performance results,''
+in \emph{Proc. Int. Conf. High Performance Computing, Networking, Storage and Analysis (SC)}, 2015, Art. no.~73.
+doi: \href{https://doi.org/10.1145/2807591.2807644}{10.1145/2807591.2807644}.
+
+\bibitem{zhou2024}
+K.~Zhou, I.~Dobson, and Z.~Wang,
+``The Most Frequent N-k Line Outages Occur in Motifs That Can Improve Contingency Selection,''
+\emph{IEEE Transactions on Power Systems}, vol.~39, no.~1, pp.~1785--1796, Jan.~2024.
+doi: \href{https://doi.org/10.1109/TPWRS.2023.3249825}{10.1109/TPWRS.2023.3249825}.
 
 \end{thebibliography}
 \vfill

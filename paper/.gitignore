@@ -40,6 +40,8 @@
 *.slo
 *.sls
 *.svg
+!/figures/ieee118_screening.svg
+!/figures/ieee118_static_interactions.svg
 *.xdy
 # Editor backup files
 *~

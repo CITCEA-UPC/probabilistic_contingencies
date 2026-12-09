@@ -1,9 +1,10 @@
 # Protocol de rendiment: IEEE 118
 
-**Estat a 7 de desembre de 2026.** El cas base del 118 té una referència densa
+**Estat a 8 de desembre de 2026.** El cas base del 118 té una referència densa
 i un contrast temporal no lineal del mode dominant. Tres contingències N−1
-tenen una referència densa amb tangent consistent. La comparació amb ARPACK
-amb un mode està en curs. Les proves multinode encara no s'han executat.
+tenen una referència densa amb tangent consistent i un contrast amb ARPACK.
+L'N−2 28647 també té una comparació amb el mateix operador per als dos
+solvers. El pilot multinode de 16 casos ha acabat a un i dos nodes.
 El 9 és una comprovació de suport del flux complet i la cobertura.
 
 ## Model estudiat
@@ -17,9 +18,9 @@ La ruta del RAW dins aquell submòdul només identifica el fitxer estàtic utili
 1. Preservar les dades físiques i la configuració operativa. El flux actual
    usa PF equilibrat i conserva el recompte de connexions només com a
    diagnòstic. El rebuig antic de SARGENTS pertany a les files històriques.
-2. Tancar la comparació del pilot modal documentada a continuació. La
-   configuració dense/ARPACK del validador encara és separada del pipeline
-   PyCOMPSs, que manté StructuralAD i 12 modes.
+2. La comparació del pilot modal documentada a continuació valida l'opció
+   de cribratge amb un mode dominant. El flux PyCOMPSs per defecte manté
+   StructuralAD i 12 modes.
 3. Si s'adopta una configuració nova al pipeline, comprovar primer que
    manté els resultats i els diagnòstics en un subset amb casos modals i
    casos amb retorn anticipat. Fixar els IDs abans de comparar recursos.
@@ -27,7 +28,7 @@ La ruta del RAW dins aquell submòdul només identifica el fitxer estàtic utili
 No enviar benchmarks abans de superar aquestes condicions. No executar
 automàticament tota la matriu d'experiments.
 
-## Comparació modal en curs
+## Comparació modal
 
 Totes les execucions de la taula fan servir 600 passos per període,
 StructuralCompiled amb warmup desactivat i tangent consistent del DAE.
@@ -64,7 +65,7 @@ catàleg ni afirmar un speedup general. Les rutes dels logs són a CONTEXT.md.
   configuracions comparades. Un subset fix és vàlid per comparar recursos;
   no s'han de barrejar subsets diferents en una corba de strong scaling.
 - Cada repetició treballa sobre una **còpia independent** de la mateixa BD.
-  Recalcular amb `--all`; no utilitzar `--pending` per als benchmarks.
+  Passar la llista fixa amb `--ids` perquè es recalculi la mateixa càrrega.
 - No regenerar el catàleg amb el `config.py` actual: selecciona el 9 per defecte.
 - Separar dos workloads si cal: conjunt representatiu del pipeline complet
   i subset de casos que realment arriben a modal. Identificar com s'ha escollit
@@ -99,6 +100,159 @@ interval de confiança. Alternar l'ordre de configuracions quan sigui viable
 per reduir el biaix temporal del sistema compartit. Si la variabilitat impedeix
 distingir configuracions, fer repeticions addicionals abans de concloure.
 
+## Pilot de distribució en un i dos nodes
+
+Càrrega fixa de 16 N−1 amb PF convergit i mode creixent verificat al RAW
+original de 50 Hz. La selecció cobreix línies, generadors i transformadors
+i reutilitza com a referència els dos pilots modals. És una prova de
+distribució amb càrrega modal, amb 16 casos coneguts i cap estimació de la
+taxa global d'inestabilitat.
+
+```text
+1,44,59,87,117,131,189,194,203,212,216,231,232,234,235,236
+```
+
+Per a la parella inicial, demanar 16 CPU per node, 16 slots de worker al
+master, CU=4 i `NATIVE_THREADS=1`. Això permet fins a 4 i 8 tasques
+simultànies, respectivament. Variar només `NUM_NODES=1/2` a la cua general.
+Fer còpies SQLite independents de la BD de represa i usar els mateixos
+`--ids`, `--pilot-dominant --skip-risk --batch-size 1` i el mateix commit
+del motor als dos jobs. Cada repetició ha de partir d'una memòria cau
+freda i equivalent. Executar des de directoris separats i comprovar als
+logs la ubicació de la memòria cau i el repartiment efectiu de tasques.
+
+Comprovar els 16 resultats desats en cada execució i comparar
+diagnòstic, exponent i residu cas a cas. Els exponents han de superar les
+mateixes comprovacions de tancament (≤1e-4) i residu (≤1e-8) que al pilot.
+Guardar temps de processament i temps Slurm per separat. Els 16 casos
+poden servir per detectar sobrecost de distribució, però només donen
+dues tandes teòriques en dos nodes. Per mesurar strong scaling amb
+repeticions, ampliar la càrrega fixa amb els casos modals que confirmi
+la passada N−1 i tornar a mesurar la base d'un node amb aquella càrrega.
+
+| Nodes | Job | Casos desats | Processament (s) | Slurm (s) | Node-hores | Mediana per cas (s) |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 49842064 | 16 | 913,24 | 1.237 | 0,344 | 220,56 |
+| 2 | 49842065 | 16 | 475,06 | 547 | 0,304 | 229,31 |
+
+Les node-hores es calculen amb els nodes assignats i el temps Slurm.
+El pilot dona una acceleració de processament d'1,92× i una eficiència
+del 96,1% a dos nodes. El residu relatiu màxim és 6,66·10⁻¹⁰ i la
+diferència màxima entre exponents és 2,83·10⁻¹⁰ s⁻¹. La mesura de node-hores
+i la variabilitat queden pendents de contrast amb més repeticions.
+
+Des de l'arrel del repositori, aquesta comanda prepara dues còpies de
+la mateixa instantània i envia els dos jobs de comparació a la cua
+general. Es pot executar independentment del N−1 de producció.
+
+```bash
+(
+    set -e
+    checkpoint="$PWD/outputs/validation/ieee118_n1_checkpoint_Luh6Tx3I/results.db"
+    ids=1,44,59,87,117,131,189,194,203,212,216,231,232,234,235,236
+    pilot_dir=$(mktemp -d "$PWD/outputs/validation/ieee118_multinode_XXXXXXXX")
+    mkdir "$pilot_dir/1node" "$pilot_dir/2node"
+
+    python3 - "$checkpoint" "$pilot_dir" "$ids" <<'PYCODE'
+import sqlite3
+import sys
+from pathlib import Path
+
+source, directory = (Path(arg).resolve() for arg in sys.argv[1:3])
+ids = tuple(map(int, sys.argv[3].split(",")))
+first = directory / "1node" / "results.db"
+second = directory / "2node" / "results.db"
+with sqlite3.connect(source.as_uri() + "?mode=ro", uri=True) as db, sqlite3.connect(first) as copy:
+    db.backup(copy)
+    parameters = ",".join("?" for _ in ids)
+    count = copy.execute(
+        f"SELECT COUNT(*) FROM contingency_results WHERE contingency_id IN ({parameters}) "
+        "AND level=1 AND status='ok' AND stable=0 AND eigenvalues IS NOT NULL", ids
+    ).fetchone()[0]
+    if count != len(ids):
+        raise SystemExit("El checkpoint no conté els 16 casos modals de referència.")
+    with sqlite3.connect(second) as other:
+        copy.backup(other)
+PYCODE
+
+    for nodes in 1 2; do
+        run_dir="$pilot_dir/${nodes}node"
+        QOS=gp_bsccs EXEC_TIME=120 NUM_NODES="$nodes" \
+        CPUS_PER_NODE=16 WORKER_IN_MASTER_CPUS=16 COMPUTING_UNITS=4 \
+        NATIVE_THREADS=1 TRACING= LOG_DIR="$run_dir" \
+        VERAGRID_EMT_INIT_CACHE_DIR="$run_dir/emt_init_cache" \
+        JOB_NAME="ieee118_${nodes}node_pilot" \
+            ./pycompss_mn.sh --db "$run_dir/results.db" --ids "$ids" \
+            --pilot-dominant --skip-risk --batch-size 1
+    done
+    printf 'Directori del pilot: %s\n' "$pilot_dir"
+)
+```
+
+El temps del pilot s'obté dels jobs sense tracing. La distribució es pot
+confirmar amb els logs dels workers o amb una execució diagnòstica amb
+tracing, que queda fora de la comparació de temps.
+
+Quan tots dos jobs acabin, posar els IDs de Slurm corresponents i el
+directori que ha imprès el llançament. El resum compara només els casos
+confirmats pels logs i en mostra diagnòstic, distància modal i mètriques
+disponibles. Fer servir `sacct` per obtenir el temps total del job.
+
+```bash
+python3 -m validation.benchmark_report \
+  --ids 1,44,59,87,117,131,189,194,203,212,216,231,232,234,235,236 \
+  --run "$PILOT_DIR/1node/results.db" "$PILOT_DIR/1node/compss-$JOB_1.out" \
+  --run "$PILOT_DIR/2node/results.db" "$PILOT_DIR/2node/compss-$JOB_2.out"
+sacct -X -j "$JOB_1,$JOB_2" -o JobID,State,Elapsed,NNodes,AllocCPUS,ExitCode
+```
+
+
+
+## Comparació repetida amb una càrrega més gran
+
+El lot de 32 N−1 amb mode creixent verificat conserva els 16 del pilot.
+Afegeix set línies i cinc generadors triats al punt central de cada
+estrat d'ID ordenat, i els quatre transformadors restants amb mode
+creixent. Amb quatre i vuit tasques simultànies, el lot dona
+aproximadament vuit i quatre tandes, respectivament.
+
+```text
+1,14,38,44,59,63,86,87,111,117,131,139,162,180,189,191,194,201,203,212,213,216,224,229,230,231,232,233,234,235,236,237
+```
+
+Executar tres repeticions a un node i tres a dos nodes. Alternar
+l'ordre d'enviament entre parelles i conservar una còpia i una memòria
+cau freda independent per execució. Mantenir les opcions del pilot de
+16 casos, inclosos 16 CPU per node, CU=4, un fil natiu, lot de persistència
+d'un cas i tracing desactivat. Refer la base d'un node amb la nova llista.
+Consultar les sis execucions des de l'arrel del repositori:
+
+```bash
+python3 -m validation.benchmark_report --manifest outputs/validation/ieee118_b32_1pzZ9ds5/jobs.tsv
+```
+
+El resum llegeix `ids.txt`, el manifest, els logs i les BD, i consulta
+`sacct` per obtenir l'estat i el temps de paret. Cada execució acceptada
+ha d'haver desat els 32 casos amb un mode creixent cadascun, amb residu
+≤ 10⁻⁸ i tancament ≤ 10⁻⁴. Els diagnòstics i motius han de coincidir
+amb la primera execució acceptada i els exponents han de concordar dins
+d'1·10⁻⁶ s⁻¹ en valor absolut. El resum conserva l'estat de totes les
+execucions i dona medianes, mínims i màxims dels temps de processament,
+temps Slurm i node-hores. Publica el speedup i l'eficiència quan totes
+les execucions del manifest passen la validació.
+
+Resultats del 9/12/2026, tres execucions completes per configuració:
+
+| Nodes | Processament mediana [mín., màx.] (s) | Slurm mediana [mín., màx.] (s) | Node-hores mediana |
+| ---: | ---: | ---: | ---: |
+| 1 | 1.758,94 [1.757,78, 1.762,53] | 1.798 [1.798, 1.809] | 0,4994 |
+| 2 | 898,62 [897,13, 914,64] | 944 [933, 953] | 0,5244 |
+
+Acceleració de processament 1,96× i eficiència del 97,9%. Els 32
+diagnòstics concorden en totes les execucions. Diferència màxima
+entre qualsevol parell de repeticions 3,00·10⁻¹⁰ s⁻¹, residu modal
+màxim 6,66·10⁻¹⁰ i error màxim de tancament 1,89·10⁻⁵.
+
 ## Temps i mètriques
 
 | Mètrica | Font / definició | Disponibilitat actual |
@@ -121,6 +275,17 @@ Els temporitzadors mínims del mestre ja estan implementats amb `perf_counter`.
 Les línies `PROCESS_PERFORMANCE {JSON}` i `RISK_PERFORMANCE {JSON}` queden
 als logs. No confondre el temps que triga `enqueue_compss` a enviar el job
 amb el temps del job. No sumar durades concurrents per estimar temps de paret.
+
+En els set N−1 confirmats del job 49836373, la mediana de construcció
+de l'operador projectat és 120,62 s i la d'ARPACK és 9,04 s. La construcció
+representa una mediana del 39,2% de la suma de les fases instrumentades
+per cas. La fase que construeix i inicialitza el problema costa 125,59 s
+en mediana en el mateix lot.
+La fase crida l'avaluador del jacobià i factoritza una matriu dispersa
+per cadascun dels 600 passos. El job 49837345 separa aquestes crides en
+l'ID 1: avaluació del jacobià 117,44 s (96,8%), factorització LU 3,84 s
+i temps total de construcció de l'operador 121,33 s. Retorna l'exponent
++32,0773457603 s⁻¹ amb residu 6,61e-11. És una mesura d'un sol cas.
 
 Calcular `S(n)=T(1)/T(n)` i `E(n)=S(n)/n` per un mateix abast de temps i el
 mateix workload. Un node COMPSs és la base de strong scaling, no execució
@@ -166,6 +331,42 @@ LOG_DIR="$RUN_DIR/logs" \
 una selecció fixa amb `--ids` i mantenir-la a totes les repeticions del pilot.
 No aplicar aquesta plantilla sobre la BD original. La comanda de còpia pot
 executar-se en login; els càlculs van als nodes via el launcher.
+
+## Represa del pilot modal només per a N−1
+
+Per avançar el catàleg d'aplicació, usar una BD de treball i seleccionar
+només els N−1 que hi queden pendents. Abans d'enviar el lot, incorporar-hi
+els casos confirmats de qualsevol pilot encara en curs per evitar duplicar
+càlculs. Aquesta represa és independent de les repeticions de rendiment.
+
+```bash
+CHECKPOINT_DB="$PWD/outputs/validation/ieee118_n1_checkpoint_Luh6Tx3I/results.db"
+IDS="$(python3 - "$CHECKPOINT_DB" <<'PY'
+from pathlib import Path
+import sqlite3
+import sys
+
+uri = Path(sys.argv[1]).resolve().as_uri() + '?mode=ro'
+with sqlite3.connect(uri, uri=True) as db:
+    rows = db.execute("SELECT contingency_id FROM contingency_results "
+                      "WHERE level=1 AND status='pending' ORDER BY contingency_id")
+    print(",".join(str(cid) for (cid,) in rows))
+PY
+)"
+if [ -n "$IDS" ]; then
+    LOG_DIR="$(mktemp -d "$(dirname -- "$CHECKPOINT_DB")/n1_XXXXXXXX")"
+    QOS=gp_bsccs EXEC_TIME=2880 NUM_NODES=1 CPUS_PER_NODE=8 \
+      WORKER_IN_MASTER_CPUS=8 COMPUTING_UNITS=4 NATIVE_THREADS=1 \
+      LOG_DIR="$LOG_DIR" ./pycompss_mn.sh --db "$CHECKPOINT_DB" --ids "$IDS" \
+      --pilot-dominant --skip-risk --batch-size 1
+fi
+```
+
+La selecció exclou els N−2. Un mode creixent verificat tanca la classificació
+de fallada del N−1. `modal_dominant_unresolved` identifica els casos on cal una
+segona passada modal. Les excepcions de preparació o d'EMT requereixen
+diagnòstic abans de decidir si val la pena repetir. Quan estigui tancada la
+classificació N−1, `--pending --n2-conditioned` aplica el filtre als N−2.
 
 ## Registre mínim i criteris per avançar
 
