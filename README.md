@@ -6,8 +6,7 @@ A VeraGrid workflow for N−1 and N−2 power system contingency analysis. It ch
 
 Use Python 3.12 and run these commands from the repository root. The
 submodules use GitHub SSH URLs, so the checkout needs SSH access to the
-referenced repositories. The PDF report also requires pdfLaTeX with Latin
-Modern and the standard LaTeX packages.
+referenced repositories.
 
 ```bash
 git submodule update --init --recursive
@@ -80,8 +79,9 @@ Each worker returns its result to the master, which writes the SQLite database i
 
 The pipeline reports on the entire selected database after processing. `--risk-out DIR` sets the report directory and `--skip-risk` skips report generation. Use `LOG_DIR` to set the PyCOMPSs log directory. See the [outputs guide](outputs/README.md) for the file layout.
 
-The reporting stage automatically compiles `risk_report.tex` into `risk_report.pdf` with pdfLaTeX. The English report shows N−1 and N−2 outcomes, the reasons recorded for failures and unresolved cases, and component rankings with index bounds and diagnostic coverage. For local reporting, install a TeX Live distribution with pdfLaTeX, Latin Modern and the standard LaTeX packages.
-Before a run that generates a risk report, the launcher compiles a short test document using the report's fonts and packages.
+The reporting stage writes `risk_report.md` automatically. The English report
+shows N−1 and N−2 outcomes, the reasons recorded for failures and unresolved
+cases, and component rankings with index bounds and diagnostic coverage.
 
 The same directory contains the English SVG plots (`risk_*.svg`), component results (`<grid>_risk_index.csv`), individual cases (`<grid>_scenarios.csv`), and machine-readable counts and coverage (`<grid>_summary.json`). The prefix comes from the network filename, with spaces replaced by underscores. For example, `IEEE 9 Bus.gridcal` produces `IEEE_9_Bus_risk_index.csv`. The main index counts every case involving an element equally and also shows N−1 and N−2 separately. Unresolved cases give an interval. An optional `--failure-rates FILE` with the columns `type,index,failure_rate` adds a supplementary weighted N−2 result. Components without a supplied weight use a unit weight in that supplementary result.
 

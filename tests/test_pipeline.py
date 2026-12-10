@@ -135,16 +135,6 @@ class PipelineTests(unittest.TestCase):
             self.run_main(['--risk-out', str(output), '--skip-static-census'], [])
             census.assert_called_once()
 
-    def test_latex_preflight_failure_stops_before_preprocessing(self):
-        with patch.object(sys, 'argv', ['main.py']), \
-             patch.object(risk_analysis, 'check_report_latex', side_effect=RuntimeError('test failure')), \
-             patch.object(self.pipeline, 'run_preprocess') as preprocess, \
-             contextlib.redirect_stderr(io.StringIO()) as stderr:
-            with self.assertRaises(SystemExit):
-                self.pipeline.main()
-        preprocess.assert_not_called()
-        self.assertIn('test failure', stderr.getvalue())
-
     def test_failed_synchronization_never_reports(self):
         report = Mock()
         with self.assertRaises(RuntimeError):
@@ -171,6 +161,11 @@ class PipelineTests(unittest.TestCase):
         self.assertTrue((out/'test_risk_index.csv').exists())
         self.assertTrue((out/'test_summary.json').exists())
         self.assertTrue((out/'test_scenarios.csv').exists())
+        report_text = (out / 'risk_report.md').read_text(encoding='utf-8')
+        self.assertIn('# Contingency risk assessment', report_text)
+        self.assertIn('| N−1 | 1 | 0 | 0 | 1 | 0 | 0 | 100.0% |', report_text)
+        self.assertIn('](test_risk_index.csv)', report_text)
+        self.assertFalse((out / 'risk_report.pdf').exists())
 
     def test_multiple_batches_commit_before_reports_without_serializing_submission(self):
         events, _, _ = self.run_main(['--pending','--batch-size','2'], [1,2,3])

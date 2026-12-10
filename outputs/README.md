@@ -18,8 +18,8 @@ Per defecte, els informes es desen a
 `outputs/plots/risk_analysis/<nom-de-la-BD-sense-.db>/`.
 Amb `--risk-out carpeta`, el pipeline usa la ruta indicada.
 
-The reporting stage writes the English report to `risk_report.pdf` and
-keeps its LaTeX source as `risk_report.tex`. Plots use `risk_*.svg`.
+The reporting stage writes the English Markdown report to `risk_report.md`.
+Plots use `risk_*.svg`.
 The same directory contains component results in `<grid>_risk_index.csv`,
 case-level diagnoses in `<grid>_scenarios.csv`, and counts and coverage in
 `<grid>_summary.json`. For `results_IEEE_9_Bus.db`, the default report directory

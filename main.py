@@ -491,14 +491,6 @@ def main():
     if args.reset_db:
         config.CLEAR_DB_ON_START = True
 
-    if not (args.preprocess or args.skip_risk):
-        from risk_analysis import check_report_latex
-
-        try:
-            check_report_latex()
-        except RuntimeError as exc:
-            parser.error(str(exc))
-
     # --preprocess: NOMÉS genera la BD i surt.
     if args.preprocess:
         run_preprocess()

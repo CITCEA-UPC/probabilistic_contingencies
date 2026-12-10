@@ -9,15 +9,14 @@ Els límits assignen severitat 0 i 1 als casos sense diagnòstic.
 
 import argparse
 import csv
+from html import escape
 import json
 import math
 import sqlite3
-import subprocess
 from collections import Counter, defaultdict
 from pathlib import Path
 from string import Template
-from tempfile import TemporaryDirectory
-from unicodedata import normalize
+from urllib.parse import quote
 
 from contingencies.catalogue import element_key, element_metadata, parse_elements
 from contingencies.storage import load_element_metadata
@@ -25,7 +24,7 @@ from contingencies.result_diagnostics import INHERITED_FAILURES, STABLE_MAX_REAL
 
 from contingencies.paths import PLOTS_DIR
 TYPE_LABEL = {"line": "Line", "transformer": "Trafo", "generator": "Gen"}
-REPORT_TEMPLATE = Path(__file__).parent / "contingencies" / "risk_report.tex"
+REPORT_TEMPLATE = Path(__file__).parent / "contingencies" / "risk_report.md"
 INHERITED_REASONS = frozenset(INHERITED_FAILURES.values())
 REASON_LABELS = {
     "islanding": "Islanding",
@@ -252,70 +251,35 @@ def coverage_by_level(scenarios):
 
 
 
-def latex_text(value):
-    """Escape data fields before substituting them into the LaTeX document."""
-    special = {
-        "\\": r"\textbackslash{}", "{": r"\{", "}": r"\}", "%": r"\%", "&": r"\&",
-        "_": r"\_", "$": r"\$", "#": r"\#", "~": r"\textasciitilde{}",
-        "^": r"\textasciicircum{}",
-    }
-    text = normalize("NFC", " ".join(str(value).split()))
-    return "".join(
-        special.get(char, char) if char.isascii() or "\u00c0" <= char <= "\u00ff"
-        else r"\texttt{[U+" + f"{ord(char):04X}" + "]}"
-        for char in text
-    )
+def markdown_text(value):
+    """Keep data fields on one line and escape Markdown punctuation."""
+    text = escape(" ".join(str(value).split()), quote=False)
+    return "".join("\\" + char if char in "\\|\x60_*[]~" else char for char in text)
 
 
-def latex_rows(rows):
-    return "\n".join(" & ".join(row) + r" \\" for row in rows)
+def markdown_table(headers, rows, text_columns=1):
+    alignment = [":---"] * text_columns + ["---:"] * (len(headers) - text_columns)
+    return "\n".join("| " + " | ".join(row) + " |" for row in [headers, alignment, *rows])
 
 
 def risk_interval(lower, upper):
     if lower is None:
-        return "---"
+        return "—"
     if lower == upper:
-        return latex_text(f"{lower:.1%}")
-    return latex_text(f"{lower:.1%}") + "--" + latex_text(f"{upper:.1%}")
-
-
-def compile_latex(source):
-    try:
-        completed = subprocess.run(
-            ["pdflatex", "-interaction=nonstopmode", "-halt-on-error", "-no-shell-escape", source.name],
-            cwd=source.parent, capture_output=True, text=True, errors="replace", check=False,
-        )
-    except FileNotFoundError as exc:
-        raise RuntimeError("Install pdfLaTeX to build the contingency risk report.") from exc
-    if completed.returncode:
-        error = "\n".join((completed.stdout + completed.stderr).splitlines()[-18:])
-        raise RuntimeError(f"Could not compile the LaTeX risk report:\n{error}")
-
-
-def check_report_latex():
-    """Test the report's LaTeX packages and fonts before starting calculations."""
-    preamble = REPORT_TEMPLATE.read_text(encoding="utf-8").split(r"\begin{document}", 1)[0]
-    with TemporaryDirectory(prefix="risk_report_preflight_") as temp:
-        source = Path(temp) / "risk_report_check.tex"
-        source.write_text(preamble + r"""
-\begin{document}
-\textbf{Contingency risk report}\par
-\texttt{risk\_report.pdf}
-\end{document}
-""", encoding="utf-8")
-        compile_latex(source)
+        return f"{lower:.1%}"
+    return f"{lower:.1%}–{upper:.1%}"
 
 
 def save_risk_report(path, grid_name, summary, results, metadata, data_files):
-    """Build the English PDF and keep its self-contained LaTeX source."""
+    """Write the English risk report and link its data files."""
     levels = summary["coverage_by_level"]
     outcomes = []
     grouped_reasons = defaultdict(Counter)
     for level, record in levels.items():
         counts = [f"{record[key]:,}" for key in
                   ("total", "direct_failures", "inherited_failures", "stable", "unresolved", "missing")]
-        coverage = f"{record['coverage']:.1%}" if record["coverage"] is not None else "---"
-        outcomes.append([level.replace("-", "--"), *counts, latex_text(coverage)])
+        coverage = f"{record['coverage']:.1%}" if record["coverage"] is not None else "—"
+        outcomes.append([level.replace("-", "−"), *counts, coverage])
         for reason, count in record["failure_reasons"].items():
             category = "Screened failure" if set(reason.split("+")) <= INHERITED_REASONS else "Direct failure"
             grouped_reasons[category, reason][level] += count
@@ -327,30 +291,33 @@ def save_risk_report(path, grid_name, summary, results, metadata, data_files):
                                             key=lambda item: (item[0][0], -item[1].total(), item[0][1])):
         label = " / ".join(REASON_LABELS.get(code, code.replace("_", " ").capitalize())
                            for code in reason.split("+"))
-        reason_rows.append([category, latex_text(label), f"{counts['N-1']:,}", f"{counts['N-2']:,}"])
-    reasons = latex_rows(reason_rows) if reason_rows else r"\multicolumn{4}{@{}l}{No failed or unresolved cases.}\\"
+        reason_rows.append([category, markdown_text(label), f"{counts['N-1']:,}", f"{counts['N-2']:,}"])
+    reasons = (markdown_table(["Classification", "Reason", "N−1", "N−2"], reason_rows, text_columns=2)
+               if reason_rows else "No failed or unresolved cases.")
 
     ranked = sorted(results, key=lambda e: (-results[e]["R_lower"], -results[e]["R_upper"], element_key(e)))
     ranking_rows = []
     for element in ranked[:10]:
         r = results[element]
-        ranking_rows.append([latex_text(element_label(element, metadata)),
+        ranking_rows.append([markdown_text(element_label(element, metadata)),
                              risk_interval(r["R_lower"], r["R_upper"]),
                              risk_interval(r["R1_lower"], r["R1_upper"]),
                              risk_interval(r["R2_lower"], r["R2_upper"]),
-                             latex_text(f"{r['coverage']:.1%}")])
+                             f"{r['coverage']:.1%}"])
 
     attention = sorted((e for e in results if results[e]["unknown"]),
                        key=lambda e: (-results[e]["unknown"], element_key(e)))
     unresolved_rows = []
     for element in attention[:5]:
         r = results[element]
-        unresolved_rows.append([latex_text(element_label(element, metadata)),
+        unresolved_rows.append([markdown_text(element_label(element, metadata)),
                                 f"{r['n1_total'] - r['n1_known']:,}",
                                 f"{r['n2_total'] - r['n2_known']:,}",
-                                f"{r['unknown']:,}", latex_text(f"{r['coverage']:.1%}")])
-    unresolved_components = (latex_rows(unresolved_rows) if unresolved_rows else
-                             r"\multicolumn{5}{@{}l}{Every component has complete diagnostic coverage.}\\")
+                                f"{r['unknown']:,}", f"{r['coverage']:.1%}"])
+    unresolved_components = (
+        markdown_table(["Component", "N−1", "N−2", "Total", "Coverage"], unresolved_rows)
+        if unresolved_rows else "Every component has complete diagnostic coverage."
+    )
 
     total = summary["assessed_cases"]
     ranking_note = f"Showing {min(10, len(ranked)):,} of {len(ranked):,} components."
@@ -362,33 +329,30 @@ def save_risk_report(path, grid_name, summary, results, metadata, data_files):
     screening_note = ""
     n2 = levels["N-2"]
     if n2["total"] and n2["inherited_failures"] == n2["total"]:
-        screening_note = (r"\par Screening assigned all N--2 outcomes in this report. "
-                          "The reported N--2 coverage reflects those inherited classifications.")
+        screening_note = ("\nScreening assigned all N−2 outcomes in this report. "
+                          "The reported N−2 coverage reflects those inherited classifications.\n")
     weighting = ""
     if "weighted_n2" in summary:
         count = len(summary["weighted_n2"]["overrides"])
-        weighting = (f"The CSV also includes a weighted N--2 index using {count:,} supplied component "
-                     "weight overrides. Other companion outages use unit weight.")
-    counting = ("each simultaneous N--2 pair once" if summary["n2_counting"] == "unique" else
-                "N--2 rows in the historical row-counting mode")
+        weighting = (f"\nThe CSV also includes a weighted N−2 index using {count:,} supplied component "
+                     "weight overrides. Other companion outages use unit weight.\n")
+    counting = ("each simultaneous N−2 pair once" if summary["n2_counting"] == "unique" else
+                "N−2 rows in the historical row-counting mode")
     template = Template(REPORT_TEMPLATE.read_text(encoding="utf-8"))
     report = template.substitute(
-        network=latex_text(grid_name), total=f"{total:,}",
+        network=markdown_text(grid_name), total=f"{total:,}",
         resolved=f"{total - summary['diagnoses'].get('unknown', 0):,}", components=f"{len(results):,}",
-        outcomes=latex_rows(outcomes), reasons=reasons, database=latex_text(Path(summary["database"]).name),
-        screening_note=screening_note,
-        counting=counting, ranking=latex_rows(ranking_rows), ranking_note=ranking_note,
+        outcomes=markdown_table(
+            ["Level", "Cases", "Direct failures", "Screened failures", "Stable", "Unresolved", "Missing", "Coverage"],
+            outcomes,
+        ),
+        reasons=reasons, database=markdown_text(Path(summary["database"]).name),
+        screening_note=screening_note, counting=counting, ranking_note=ranking_note,
+        ranking=markdown_table(["Component", "Overall", "N−1", "N−2", "Coverage"], ranking_rows),
         unresolved_components=unresolved_components, weighting=weighting,
-        **{name: latex_text(file.name) for name, file in data_files.items()},
+        **{name: f"[{markdown_text(file.name)}]({quote(file.name)})" for name, file in data_files.items()},
     )
-
-    with TemporaryDirectory(prefix="risk_report_", dir=path.parent) as temp:
-        build = Path(temp)
-        source = build / "risk_report.tex"
-        source.write_text(report, encoding="utf-8")
-        compile_latex(source)
-        source.replace(path.with_suffix(".tex"))
-        (build / path.name).replace(path)
+    path.write_text(report, encoding="utf-8")
 
 
 def report_directory(db_file, out_dir=None):
@@ -454,7 +418,7 @@ def run_analysis(db_file, out_dir=None, n2_counting="unique", *, failure_rates=N
         }
     data_files["summary_json"].write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n",
                                           encoding="utf-8")
-    save_risk_report(out / "risk_report.pdf", catalogue_grid.name, summary, results, metadata, data_files)
+    save_risk_report(out / "risk_report.md", catalogue_grid.name, summary, results, metadata, data_files)
     for kind, filename in (("line", "risk_lines.svg"), ("transformer", "risk_transformers.svg"),
                            ("generator", "risk_generators.svg"), (None, "risk_group.svg")):
         group = [e for e in elements if kind is None or e[0] == kind]

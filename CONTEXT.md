@@ -22,8 +22,8 @@ com a possibles treballs posteriors.
 L'entrada genèrica és `--grid` i la sortida principal és
 `<xarxa>_risk_index.csv`. Els altres fitxers de dades de l'informe són
 `<xarxa>_scenarios.csv` i `<xarxa>_summary.json`.
-La fase d'informes compila automàticament `risk_report.tex` en anglès
-amb pdfLaTeX, conserva `risk_report.pdf` i genera gràfics `risk_*.svg`.
+La fase d'informes desa automàticament `risk_report.md` en anglès i
+genera gràfics `risk_*.svg`. El pipeline no requereix TeX Live.
 S'enumeren línies, generadors i transformadors de dos debanats. El catàleg
 desa el nom i codi de la xarxa per element. Per a BD antigues, passar el
 fitxer original a `risk_analysis.py --grid` per recuperar-los sense recalcular.
@@ -146,8 +146,7 @@ BD originals:
 Sense selecció, main regenera i després calcula i genera informes de risc.
 Una execució local completa inclou per defecte el cens directe i els rànquings
 SVG. Es pot ometre amb `--skip-static-census`. Al BSC i en represes, es pot
-afegir amb `--static-census-out DIR`. Abans de calcular, els runs amb
-informe comproven que pdfLaTeX pot carregar els paquets i les fonts del report.
+afegir amb `--static-census-out DIR`.
 --grid/--db seleccionen xarxa/BD; --reset-db força esborrat.
 --ids, --pending, --all NO regeneren; --skip-risk omet informes.
 config.py encara9 i CLEAR_DB_ON_START=True: no executar sense flags per
@@ -191,6 +190,29 @@ Cadascun verifica la BD i els informes nous abans d'executar el cens
 complet i generar el rànquing i la figura d'interaccions en SVG.
 Els quatre jobs s'han cancel·lat a petició de l'usuari abans d'arrencar.
 Slurm confirma `CANCELLED` i 0 s d'execució per a tots quatre.
+
+Prova posterior des de zero amb `outputs/` absent i rutes per defecte:
+`pycompss_mn.sh` va crear `outputs/logs/compss/`. IEEE9 a gp_debug
+49930704, modal estàndard, 1 node i 120 min. Substitueix 49930699
+cancel·lat abans de generar la BD per corregir la ruta relativa del cens.
+El cens del 9 va dins de la carpeta estàndard de l'informe. El job
+49930738 comprova els 78 casos i els fitxers dels informes i del cens.
+IEEE118 49930739 a gp_bsccs (2 nodes, 12 h, pilot dominant i RAW original)
+depèn de l'èxit de 49930738 i completa també el cens dins l'informe.
+El 49930704 va fallar en la comprovació de pdfLaTeX al node abans de crear
+la BD. El 49930738 es va cancel·lar automàticament i el 49930739 va quedar
+amb la dependència fallida. Els informes nous són Markdown a petició de l'usuari.
+
+Repetició amb Markdown verificada de principi a fi el 10/12. El 49930930
+(IEEE9, gp_debug) va acabar en 5m27s. El verificador 49930931 va passar i
+va desbloquejar el 49930932 (IEEE118, gp_bsccs, 2 nodes), acabat en 2h29m22s.
+Tots tres amb sortida 0. Bases noves a `outputs/databases/` i informes
+i censos a `outputs/plots/risk_analysis/results_IEEE_9_Bus/` i
+`outputs/plots/risk_analysis/results_IEEE118busNREL/`. Verificats els
+catàlegs (78 i 28.680 casos), Markdown, fitxers de dades i rànquings SVG.
+El 9 va simular 28 N−2. Al 118 no hi havia N−2 elegibles per a EMT sota
+la poda, però el cens directe va avaluar les 28.441 parelles. El tall
+del generador 65_1 continua sent l'únic N−1 no resolt al 118.
 
 ## Criticitat directa per nivell
 
