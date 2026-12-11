@@ -1,14 +1,49 @@
 # Context del projecte
 
-Actualitzat el 9 de desembre de 2026. Llegir abans de treballar.
+Actualitzat l’11 de desembre de 2026. Llegir abans de treballar.
 Revalidar Git, Slurm i BD: els estats següents són una fotografia.
 Les instruccions actuals de l’usuari prevalen. Actualitzar les seccions,
 no acumular un diari cronològic.
+
+## Pla de revisió del manuscrit
+
+Objectiu: fer del cens estàtic i les interaccions el resultat principal del
+118. Situar els contrastos EMT/Floquet i el benchmark dins del seu abast.
+
+- [x] Reproduir el pipeline de zero i contrastar els recomptes amb el paper.
+  IEEE9: 78 casos, 28 N−2 simulats. IEEE118: 28.680 casos, cens complet,
+  296 parelles amb problemes malgrat que els dos N−1 passaven el criteri
+  estàtic relatiu, i cap N−2 simulat a la passada de producció.
+- [x] Ajustar resum, introducció i conclusions. El resum ja posa el cens
+  al davant, explica el mode creixent del cas base i distingeix les etiquetes
+  heretades de les simulacions. PDF recompilat en 8 pàgines.
+- [x] Precisar el mètode. Equacions comprovades contra els CSV del 9 i del
+  118. El manuscrit separa cobertura directa i heretada, explicita la
+  precedència de la poda i els llindars de l'Arnoldi d'un mode.
+- [x] Tancar els resultats. El text documenta l'agreujament al bus 38,
+  compara els quatre exemples modals amb els N−1 i el base, i explica el
+  cas 65_1 i la demanda separada màxima de 110 MW. El 9 aporta la prova
+  funcional dels 28 N−2 executats. PDF recompilat en 8 pàgines.
+- [x] Tancar el benchmark i la reproducció. Verificats a Slurm els sis
+  jobs i el guany d'1,90× en temps de paret (1,96× en processament).
+  El paper distingeix slots del runtime i CPU assignades, i el protocol
+  identifica els models, opcions, versions, RAW i lot de 32 casos.
+  La comparació a concurrència igual queda com a experiment opcional.
+- [x] Revisar text, taules i figures. PDF en format IEEE comprovat en
+  8 pàgines, a punt per a revisió dels coautors.
+- [x] Validar i incorporar l'auditoria modal dels 766 N−2 dins dels límits
+  de tensió i amb fallada modal heretada. Tots presenten creixement verificat.
+- [ ] Recollir comentaris dels coautors i tancar la versió d'enviament.
+
+El transitori de 65_1 queda com a seguiment. Un estudi de risc operatiu o
+d'encert de la poda modal requeriria una validació experimental específica.
 
 ## Objectiu i decisions vigents
 
 Objectiu del projecte: executar una xarxa compatible de qualsevol mida
 passada com a fitxer i obtenir l'índex de risc i la cobertura per element.
+Al manuscrit i als seus SVG, els elements es mostren amb L-, G- o T-
+seguit del codi del fitxer, que es conserva a les dades.
 IEEE9 és la prova petita per depurar i validar. IEEE118 és el cas d'estudi
 del paper conjunt power systems/HPC. Cap dels dos defineix la mida,
 els noms dels busos o els IDs que admet el pipeline principal.
@@ -213,6 +248,46 @@ catàlegs (78 i 28.680 casos), Markdown, fitxers de dades i rànquings SVG.
 El 9 va simular 28 N−2. Al 118 no hi havia N−2 elegibles per a EMT sota
 la poda, però el cens directe va avaluar les 28.441 parelles. El tall
 del generador 65_1 continua sent l'únic N−1 no resolt al 118.
+El manuscrit hi afegeix els segons de processament del mestre i del cens
+per separat: 252,38 i 2,59 s al 9, 6.399,87 i 2.317,88 s al 118.
+
+Comparació completa del 118 des de zero amb 1, 2, 4, 8 i 16 nodes,
+enviada l'11/12 a gp_bsccs (jobs 50001636, 50001637, 50001638,
+50001639 i 50001707, respectivament).
+Cada job crea el catàleg i la BD, executa N−1 amb mode dominant i
+poda N−2, i genera informes, cens estàtic i rànquings. Al mateix lot
+s'utilitza el RAW original, el mateix motor i el mòdul COMPSs
+3.4.post2609. Configuració comuna: 16 slots de worker per node, CU=4,
+un fil natiu, batch-size 1, límit 12 h, bases i memòries cau separades.
+Manifest dels jobs i logs a
+\`outputs/validation/ieee118_e2e_Io8HAdL3/jobs.tsv\` i a les carpetes per node.
+Pendent de contrastar temps de paret i node-hores de Slurm, temps de
+processament, informes i cens, i la coincidència dels diagnòstics i
+recomptes del catàleg complet. L'auditoria modal directa dels 766 N−2
+és un experiment separat.
+
+Al manuscrit, el límit inferior ideal amb les durades de referència
+(49930932) és 43,4 min: el cens en sèrie (2317,88 s), l'informe de risc
+(5,30 s) i el N−1 més llarg (282,56 s, cas 33) són seqüencials. L'arrencada,
+el catàleg, la criba N−2 i els gràfics afegeixen temps. El protocol de
+rendiment recull les fonts. Refer el càlcul amb les noves execucions si
+les durades de les fases canvien.
+
+Auditoria modal N−2 del 10/12 a
+`outputs/validation/ieee118_n2_voltage_audit_BWEVElAV/`. Inclou els 766
+casos connectats, amb flux convergit i dins dels límits de tensió que
+havien heretat fallada modal. Pilot 49977702 a gp_debug, 24 casos, 1
+node i 2 h. Els 742 casos restants es reparteixen en dos lots generals
+49977703 i 49977704, cadascun de 371, 2 nodes i 12 h. Configuració
+validada de 16 slots per node, CU=4, un fil natiu, 600 passos i un
+mode Arnoldi amb control de residu i tancament. Sense alterar RAW,
+motor o BD original. Les seleccions, amb llavor 42, són a
+`selection.csv` i `selection.json`. Els quatre jobs van acabar amb codi 0.
+El resum 49977731 va generar `audit_report.md`, `audit_cases.csv` i
+`audit_summary.json`. Els 766 identificadors són únics i coincideixen amb
+la selecció. Tots tenen creixement verificat (+26,52 a +33,37 s⁻¹),
+residu relatiu ≤4,90·10⁻⁹ i tancament escalat ≤1,78·10⁻⁵. El resultat
+corrobora les etiquetes modals heretades dins del subconjunt auditat.
 
 ## Criticitat directa per nivell
 
@@ -399,8 +474,8 @@ Els identificadors de commits es conserven al protocol i al context
 de reproducció. El manuscrit indica quan s'han usat versions diferents
 del motor entre experiments.
 
-Títol de treball acordat: *Task-Based N–1 and N–2 Contingency Analysis
-for Power System Vulnerability Assessment*.
+Títol de treball: *Task-Based N–1 and N–2 Contingency Analysis:
+An IEEE 118-Bus Case Study*.
 
 Alexandre Gràcia-Calvo confirma que el manuscrit actual revisa el seu
 preprint públic arXiv:2512.08465, que mai va enviar a cap revista.

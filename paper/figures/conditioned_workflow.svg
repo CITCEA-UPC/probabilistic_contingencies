@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="176" viewBox="0 0 360 176" role="img" aria-labelledby="title desc">
+  <title id="title">Conditioned contingency assessment</title>
+  <desc id="desc">A, B and C are distinct network components. Their single outages run as independent tasks. A stops at islanding. B and C pass all checks. The master commits single-outage results before screening double outages. A+B and A+C inherit the islanding failure. B+C is submitted for direct assessment alongside other eligible pairs.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 6 6" refX="5" refY="3" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M0 0L6 3L0 6Z" fill="#34465a"/>
+    </marker>
+  </defs>
+  <g stroke="#c2cbd5" fill="#f5f7fa">
+    <rect x=".5" y=".5" width="359" height="63" rx="5"/>
+    <rect x=".5" y="112.5" width="359" height="63" rx="5"/>
+  </g>
+  <g stroke="#34465a" fill="none">
+    <path d="M64 57V76M180 57V76M296 57V76" marker-end="url(#arrow)"/>
+    <path d="M93 101V135M267 101V135" marker-end="url(#arrow)"/>
+  </g>
+  <g stroke-width="1">
+    <rect x="9" y="24" width="110" height="33" rx="4" fill="#fff2e4" stroke="#9c5e33"/>
+    <rect x="125" y="24" width="110" height="33" rx="4" fill="#e9f2fb" stroke="#406a91"/>
+    <rect x="241" y="24" width="110" height="33" rx="4" fill="#e9f2fb" stroke="#406a91"/>
+    <rect x="42" y="77" width="276" height="24" rx="4" fill="#fff" stroke="#607184"/>
+    <rect x="9" y="136" width="166" height="33" rx="4" fill="#fff2e4" stroke="#9c5e33"/>
+    <rect x="185" y="136" width="166" height="33" rx="4" fill="#e9f2fb" stroke="#406a91"/>
+  </g>
+  <g font-family="DejaVu Sans, sans-serif" font-size="11.5" text-anchor="middle" fill="#182636">
+    <g font-weight="bold">
+      <text x="180" y="16">N−1 · Parallel single-outage tasks</text>
+      <text x="64" y="38">Outage of A</text>
+      <text x="180" y="38">Outage of B</text>
+      <text x="296" y="38">Outage of C</text>
+      <text x="180" y="128">N−2 · Pair outcomes</text>
+      <text x="92" y="150">A+B, A+C</text>
+      <text x="268" y="150">B+C</text>
+    </g>
+    <text x="64" y="51">Stops at islanding</text>
+    <text x="180" y="51">Passes all checks</text>
+    <text x="296" y="51">Passes all checks</text>
+    <text x="180" y="93">Master commits N−1 results and screens pairs</text>
+    <text x="92" y="163">Inherited failure</text>
+    <text x="268" y="163">Direct evaluation</text>
+  </g>
+</svg>

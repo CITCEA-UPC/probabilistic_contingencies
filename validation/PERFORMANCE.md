@@ -1,6 +1,6 @@
 # Protocol de rendiment: IEEE 118
 
-**Estat a 8 de desembre de 2026.** El cas base del 118 té una referència densa
+**Estat a 10 de desembre de 2026.** El cas base del 118 té una referència densa
 i un contrast temporal no lineal del mode dominant. Tres contingències N−1
 tenen una referència densa amb tangent consistent i un contrast amb ARPACK.
 L'N−2 28647 també té una comparació amb el mateix operador per als dos
@@ -12,6 +12,49 @@ El 9 és una comprovació de suport del flux complet i la cobertura.
 S'utilitza el RAW del 118 amb els templates EMT de VeraGrid del pipeline.
 `stability_analysis` és un altre estudi: no n'incorporem models ni paràmetres.
 La ruta del RAW dins aquell submòdul només identifica el fitxer estàtic utilitzat.
+
+## Reproducibility record
+
+- **Network snapshot.** `stability_analysis/stability_analysis/data/raw/IEEE118busNREL.raw`,
+  PSS/E RAW v34, 50 Hz. SHA-256
+  `5d0f3d1ccbb641e7c7f75fb71eb7f9ce42d5d50bb658137e4449fb03e84c0882`.
+- **Software.** The 118-bus production configuration and the repeated 32-case
+  benchmark used VeraGrid TenSyGrid revision
+  `11ce9bd95cd2e5b878d0a944ed7567dcfa25becd`. The earlier 14-case concurrency
+  pilot used `bac1b901cf2e93405480d45928c8098c45c86696`. The repeated benchmark
+  used BSC modules `COMPSs/3.4.post2609` and `python/3.12.1`.
+- **Balanced power flow.** The workflow uses VeraGrid's default
+  `PowerFlowOptions` at the recorded engine revision. The initial method is
+  Newton–Raphson with retry enabled, a residual tolerance of `1e-6` and a
+  25-iteration setting. Reactive-limit control and distributed slack are
+  disabled. The balanced solution initializes the EMT model.
+- **Dynamic templates.** [The model assembly](../contingencies/contingency.py)
+  uses a Sauer–Pai synchronous machine with the governor, exciter and power
+  system stabilizer from `get_complete_generator_template_emt`. The
+  [pinned template source](../VeraGrid_TenSyGrid/src/VeraGridEngine/Templates/Emt/generator_emt_type_template.py)
+  defines the machine and controller parameters. Lines use a three-phase
+  π-equivalent without a neutral or added numerical damping conductance.
+  Two-winding transformers use the [project π adapter](../contingencies/transformer_model.py),
+  including the imported series and shunt parameters and real and virtual
+  taps. Loads use a floating-star equivalent with resistance and an
+  inductive branch when reactive demand is nonzero.
+- **One-mode path.** [The implementation](../contingencies/dominant_mode.py)
+  uses the structural compiled solver with warmup disabled, trapezoidal DAE
+  integration, automatic initialization and an integration tolerance of
+  `1e-6`. It captures one period at 600 time steps and builds a consistent
+  DAE tangent. ARPACK requests the largest-magnitude multiplier with
+  `k=1`, a Krylov dimension of up to 30 and tolerance `1e-8`. Acceptance
+  requires scaled state closure ≤ `1e-4` and relative eigenpair residual
+  ≤ `1e-8`. The growing-mode threshold is Re(λ) > `1e-6 s⁻¹`.
+- **Standard modal path.** The 9-bus workflow check used the structural
+  automatic-differentiation solver with trapezoidal DAE integration and
+  tolerance `1e-6`. A 20 ms EMT health check at 1 µs per step precedes a
+  separate one-period capture at 600 steps. The modal solver requests 12
+  modes with a Krylov dimension of 30.
+
+The per-run `VERAGRID_EMT_INIT_CACHE_DIR` starts empty and is shared by the
+workers of that run. It stores reduced EMT initialization solutions and
+state right-hand-side vectors. Repetitions use separate directories.
 
 ## Condicions abans de començar
 
@@ -252,6 +295,64 @@ Acceleració de processament 1,96× i eficiència del 97,9%. Els 32
 diagnòstics concorden en totes les execucions. Diferència màxima
 entre qualsevol parell de repeticions 3,00·10⁻¹⁰ s⁻¹, residu modal
 màxim 6,66·10⁻¹⁰ i error màxim de tancament 1,89·10⁻⁵.
+
+The fixed set consists of **13 line, 10 generator and nine transformer**
+outages. Slurm's allocation and the worker slots have different meanings
+in these runs:
+
+| Slurm jobs | Nodes | Allocated logical CPUs | Configured worker slots | Maximum concurrent tasks | Elapsed time in job order (s) |
+| --- | ---: | ---: | ---: | ---: | --- |
+| 49880039, 49880042, 49880043 | 1 | 224 | 16 | 4 | 1,809; 1,798; 1,798 |
+| 49880040, 49880041, 49880044 | 2 | 448 | 32 | 8 | 944; 953; 933 |
+
+Both configurations used four computing units per task and set native
+numerical-library thread counts to one. The ratios of the median times are
+1.96× for processing and 1.90× for Slurm elapsed time. The median cost
+increases from 0.4994 to 0.5244 node-hours. A node-placement comparison
+would require an equal-concurrency control.
+
+To reproduce one repetition, put the 32 IDs above on a single line in
+`ids.txt`. Use a completed catalogue of the original 118-bus snapshot as
+`source_db`, with its writer stopped. Repeat with a fresh directory for
+each node count and repetition.
+
+```bash
+mkdir -p "$PWD/outputs/validation"
+nodes=1                            # use 2 for the other configuration
+source_db="$PWD/outputs/databases/results_IEEE118busNREL.db"
+run=$(mktemp -d "$PWD/outputs/validation/ieee118_b32_XXXXXXXX")
+cp "$source_db" "$run/results.db"
+ids=$(cat ids.txt)
+
+QOS=gp_bsccs EXEC_TIME=120 NUM_NODES="$nodes" \
+CPUS_PER_NODE=16 WORKER_IN_MASTER_CPUS=16 COMPUTING_UNITS=4 \
+NATIVE_THREADS=1 TRACING= LOG_DIR="$run" \
+VERAGRID_EMT_INIT_CACHE_DIR="$run/emt_init_cache" \
+./pycompss_mn.sh --db "$run/results.db" --ids "$ids" \
+  --pilot-dominant --skip-risk --batch-size 1
+```
+
+## Límit inferior del temps del pipeline complet
+
+Amb els temps mesurats a la passada de dos nodes 49930932, suposem
+durades de tasca fixes i concurrència il·limitada en la fase PyCOMPSs.
+El mestre executa l'informe i el cens en sèrie després de tancar els
+resultats i la criba. La durada del job en aquest model és com a mínim
+la suma d'aquests termes:
+
+| Terme | Font | Segons |
+| --- | --- | ---: |
+| Tasca N−1 més llarga, cas 33 | Màxim d'\`execution_time\` dels 239 N−1 a la BD | 282,56 |
+| Informe de risc | \`risk_reports_s\` del log del mestre | 5,30 |
+| Cens estàtic en sèrie | \`seconds\` del resum del cens | 2317,88 |
+| **Límit inferior parcial** | **Suma de les tres fases** | **2605,75** |
+
+Equival a 43,43 min. L'arrencada i el tancament del runtime, la creació
+del catàleg, la criba i persistència dels N−2, l'avaluació base del
+cens i els gràfics dels rànquings se sumen a aquests termes. El límit
+descriu la implementació i les durades mesurades al job de referència.
+Paral·lelitzar el cens o canviar la durada de les tasques canviaria el
+límit.
 
 ## Temps i mètriques
 

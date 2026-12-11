@@ -51,13 +51,19 @@ def summarize(directory):
     return separated, impacts
 
 
-def plot(directory, output, top):
+def plot(directory, output, top, *, component_prefixes=False):
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     from matplotlib.ticker import PercentFormatter
 
     separated, impacts = summarize(directory)
+    labels = {}
+    if component_prefixes:
+        prefixes = {"line": "L", "generator": "G", "transformer": "T"}
+        with (directory / "elements_n1.csv").open(newline="", encoding="utf-8") as file:
+            labels = {row["code"]: f'{prefixes[row["type"]]}-{row["code"]}'
+                      for row in csv.DictReader(file)}
     severity = (
         ("islanding", "Islanding", "#006eaa"),
         ("pf_not_converged", "Power flow nonconvergence", "#a63412"),
@@ -72,8 +78,8 @@ def plot(directory, output, top):
     fig.set_constrained_layout_pads(w_pad=0.07)
     selected = separated[:top]
     if selected:
-        labels, values = zip(*selected)
-        bars = n1.barh(labels, values, height=.54, color="#006eaa")
+        codes, values = zip(*selected)
+        bars = n1.barh([labels.get(code, code) for code in codes], values, height=.54, color="#006eaa")
         n1.bar_label(bars, labels=[f"{v:g}" for v in values], padding=3, fontsize=8)
         n1.set_xlim(0, max(values) * 1.21)
         n1.invert_yaxis()
@@ -83,11 +89,12 @@ def plot(directory, output, top):
 
     if notable and denominator > 0:
         codes = notable[:top]
+        tick_labels = [labels.get(code, code) for code in codes]
         left = [0.0] * len(codes)
         for key, label, color in severity:
             widths = [impacts[code][key] / denominator for code in codes]
             if any(widths):
-                n2.barh(codes, widths, height=.60, left=left, label=label, color=color,
+                n2.barh(tick_labels, widths, height=.60, left=left, label=label, color=color,
                         hatch="///" if key == "unresolved" else None)
                 left = [x + width for x, width in zip(left, widths)]
         n2.set_xlim(0, min(1.0, max(left) * 1.15))
@@ -241,14 +248,18 @@ def main():
     parser.add_argument("--top", type=int, default=8)
     parser.add_argument("--view", choices=("total", "interactions"), default="total")
     parser.add_argument("--table", type=Path, help="CSV complet del rànquing total.")
+    parser.add_argument("--component-prefixes", action="store_true",
+                        help="Afegeix L-, G- o T- a les etiquetes del gràfic d'interaccions.")
     args = parser.parse_args()
+    if args.component_prefixes and args.view != "interactions":
+        parser.error("--component-prefixes requereix --view interactions.")
     if args.top < 1:
         parser.error("--top ha de ser positiu")
     try:
         if args.view == "interactions":
             if args.table:
                 parser.error("--table requereix --view total")
-            plot(args.census, args.out, args.top)
+            plot(args.census, args.out, args.top, component_prefixes=args.component_prefixes)
         else:
             write_total_ranking(args.census, args.out, args.top, args.table)
     except (OSError, KeyError, ValueError) as exc:
