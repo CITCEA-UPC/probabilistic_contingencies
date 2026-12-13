@@ -43,6 +43,7 @@
 !/figures/conditioned_workflow.svg
 !/figures/ieee118_screening.svg
 !/figures/ieee118_static_interactions.svg
+!/figures/ieee118_frequency_impact.svg
 *.xdy
 # Editor backup files
 *~

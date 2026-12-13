@@ -51,6 +51,13 @@ def summarize(directory):
     return separated, impacts
 
 
+def component_labels(directory):
+    prefixes = {"line": "L", "generator": "G", "transformer": "T"}
+    with (directory / "elements_n1.csv").open(newline="", encoding="utf-8") as file:
+        return {row["code"]: f'{prefixes[row["type"]]}-{row["code"]}'
+                for row in csv.DictReader(file)}
+
+
 def plot(directory, output, top, *, component_prefixes=False):
     import matplotlib
     matplotlib.use("Agg")
@@ -58,12 +65,7 @@ def plot(directory, output, top, *, component_prefixes=False):
     from matplotlib.ticker import PercentFormatter
 
     separated, impacts = summarize(directory)
-    labels = {}
-    if component_prefixes:
-        prefixes = {"line": "L", "generator": "G", "transformer": "T"}
-        with (directory / "elements_n1.csv").open(newline="", encoding="utf-8") as file:
-            labels = {row["code"]: f'{prefixes[row["type"]]}-{row["code"]}'
-                      for row in csv.DictReader(file)}
+    labels = component_labels(directory) if component_prefixes else {}
     severity = (
         ("islanding", "Islanding", "#006eaa"),
         ("pf_not_converged", "Power flow nonconvergence", "#a63412"),
@@ -227,7 +229,87 @@ def plot_total(rows, output, top):
     plt.close(fig)
 
 
-def write_total_ranking(census, output, top=8, table=None):
+def plot_frequency_impact(rows, output, labels):
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.ticker import PercentFormatter
+
+    points = {}
+    for row in rows:
+        code = row["element"]
+        demand = float(row["worst_impact"] or 0) if row["worst_outcome"] == "islanding" else 0
+        points[labels.get(code, code)] = (row["index_lower"], demand)
+    if not points:
+        raise ValueError("El cens no conté elements.")
+
+    fig, ax = plt.subplots(figsize=(7.1, 3.15), layout="constrained")
+    x, y = zip(*points.values())
+    ax.scatter(x, y, s=12, color="#7b8490", alpha=.52, linewidths=0, zorder=2)
+    max_mw = max(y)
+    ax.set(xlim=(-.035, 1.035), ylim=(-.045 * max(1, max_mw), max(1, max_mw * 1.10)),
+           xlabel="Static vulnerability index",
+           ylabel="Maximum N−2 demand separated (MW)")
+    if max_mw == 0:
+        ax.set_yticks([0])
+    ax.xaxis.set_major_formatter(PercentFormatter(1))
+    ax.set_axisbelow(True)
+    ax.grid(color="#e0e4e9", linewidth=.65)
+    ax.spines[["top", "right"]].set_visible(False)
+    ax.spines[["bottom", "left"]].set_color("#637080")
+    ax.tick_params(labelsize=8, length=3, colors="#293747")
+
+    by_label = {labels.get(row["element"], row["element"]): row for row in rows}
+    line = "L-110_112_1"
+    generator = "G-10_1"
+    pair = ("L-77_78_1", "L-79_80_1")
+    if all(code in points for code in (*pair, line, generator)):
+        annotate_frequency_impact(ax, points, by_label, labels, line, generator, pair)
+
+    fig.savefig(output, bbox_inches="tight")
+    plt.close(fig)
+
+
+def annotate_frequency_impact(ax, points, by_label, labels, line, generator, pair):
+    first, second = pair
+    if (points[first] != points[second] or points[first][1] <= 0
+            or by_label[first]["worst_case_id"] != by_label[second]["worst_case_id"]
+            or by_label[line]["n1"] != "islanding" or by_label[generator]["n1"] != "new_voltage"):
+        return
+
+    def callout(code, text, offset, color, marker):
+        x, y = points[code]
+        ax.scatter([x], [y], s=40, marker=marker, color=color, edgecolors="white",
+                   linewidths=.7, zorder=5)
+        ax.annotate(text, (x, y), xytext=offset, textcoords="offset points",
+                    ha="left" if offset[0] > 0 else "right", va="center",
+                    fontsize=8.5, color=color, zorder=6,
+                    arrowprops={"arrowstyle": "-", "color": color, "lw": .8})
+
+    pair_x, pair_mw = points[first]
+    callout(first, f"{first} + {second}\n{pair_x:.1%} each · {pair_mw:g} MW together",
+            (19, -10), "#00628d", "D")
+
+    line_x, line_mw = points[line]
+    single_mw = float(by_label[line]["n1_nominal_mw_outside_reference"])
+    partner_code = by_label[line]["worst_partner"]
+    partner = labels.get(partner_code, partner_code)
+    ax.plot([line_x, line_x], [single_mw, line_mw], color="#89511b", lw=1.5, zorder=4)
+    callout(line, f"{line}\nN−1: {single_mw:g} MW · N−2 with {partner}: {line_mw:g} MW",
+            (-20, 13), "#89511b", "o")
+    ax.scatter([line_x], [single_mw], s=28, marker="s", facecolors="white",
+               edgecolors="#89511b", linewidths=1.1, zorder=7)
+
+    generator_x, generator_mw = points[generator]
+    ax.scatter([generator_x], [generator_mw], s=78, marker="o", facecolors="none",
+               edgecolors="#773269", linewidths=1.05, zorder=6)
+    ax.annotate(f"{generator} · {generator_x:.0%}\nN−1: new voltage violation",
+                (generator_x, generator_mw), xytext=(-20, -13), textcoords="offset points",
+                ha="right", va="center", fontsize=8.5, color="#773269",
+                arrowprops={"arrowstyle": "-", "color": "#773269", "lw": .8})
+
+
+def write_total_ranking(census, output, top=8, table=None, *, impact=None):
     rows = total_ranking(census)
     if not rows:
         raise ValueError("El cens no conté elements.")
@@ -235,6 +317,8 @@ def write_total_ranking(census, output, top=8, table=None):
     if table.resolve() == output.resolve():
         raise ValueError("Calen sortides diferents per a la taula i el gràfic.")
     plot_total(rows, output, top)
+    if impact is not None:
+        plot_frequency_impact(rows, impact, component_labels(census))
     with table.open("w", newline="", encoding="utf-8") as file:
         writer = csv.DictWriter(file, fieldnames=rows[0])
         writer.writeheader()
@@ -246,7 +330,7 @@ def main():
     parser.add_argument("--census", required=True, type=Path)
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--top", type=int, default=8)
-    parser.add_argument("--view", choices=("total", "interactions"), default="total")
+    parser.add_argument("--view", choices=("total", "interactions", "frequency-impact"), default="total")
     parser.add_argument("--table", type=Path, help="CSV complet del rànquing total.")
     parser.add_argument("--component-prefixes", action="store_true",
                         help="Afegeix L-, G- o T- a les etiquetes del gràfic d'interaccions.")
@@ -255,11 +339,13 @@ def main():
         parser.error("--component-prefixes requereix --view interactions.")
     if args.top < 1:
         parser.error("--top ha de ser positiu")
+    if args.table and args.view != "total":
+        parser.error("--table requereix --view total")
     try:
         if args.view == "interactions":
-            if args.table:
-                parser.error("--table requereix --view total")
             plot(args.census, args.out, args.top, component_prefixes=args.component_prefixes)
+        elif args.view == "frequency-impact":
+            plot_frequency_impact(total_ranking(args.census), args.out, component_labels(args.census))
         else:
             write_total_ranking(args.census, args.out, args.top, args.table)
     except (OSError, KeyError, ValueError) as exc:

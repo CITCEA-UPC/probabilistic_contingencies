@@ -121,7 +121,8 @@ class PipelineTests(unittest.TestCase):
             events, _, _ = self.run_main(['--pending', '--static-census-out', str(output)], [])
         self.assertEqual(events, ['risk'])
         census.assert_called_once_with(str(self.db), output)
-        ranking.assert_called_once_with(output, output / 'ranking.svg')
+        ranking.assert_called_once_with(output, output / 'ranking.svg',
+                                        impact=output / 'frequency_impact.svg')
         interactions.assert_called_once_with(output, output / 'interactions.svg', top=8)
 
     def test_fresh_local_run_includes_the_static_census_by_default(self):

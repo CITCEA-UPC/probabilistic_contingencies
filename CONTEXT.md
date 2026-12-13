@@ -1,6 +1,6 @@
 # Context del projecte
 
-Actualitzat l’11 de desembre de 2026. Llegir abans de treballar.
+Actualitzat el 13 de desembre de 2026. Llegir abans de treballar.
 Revalidar Git, Slurm i BD: els estats següents són una fotografia.
 Les instruccions actuals de l’usuari prevalen. Actualitzar les seccions,
 no acumular un diari cronològic.
@@ -28,20 +28,63 @@ Objectiu: fer del cens estàtic i les interaccions el resultat principal del
   jobs i el guany d'1,90× en temps de paret (1,96× en processament).
   El paper distingeix slots del runtime i CPU assignades, i el protocol
   identifica els models, opcions, versions, RAW i lot de 32 casos.
-  La comparació a concurrència igual queda com a experiment opcional.
+  El contrast a igual concurrència s’ha completat i validat.
 - [x] Revisar text, taules i figures. PDF en format IEEE comprovat en
   8 pàgines, a punt per a revisió dels coautors.
 - [x] Validar i incorporar l'auditoria modal dels 766 N−2 dins dels límits
   de tensió i amb fallada modal heretada. Tots presenten creixement verificat.
-- [ ] Recollir comentaris dels coautors i tancar la versió d'enviament.
+- [x] Validar els temps i diagnòstics dels jobs d'1 a 16 nodes i el
+  contrast a igual concurrència.
+- [x] Incorporar al manuscrit la comparació completa d’1 a 16 nodes,
+  amb durada total en segons, hores i minuts entre parèntesis, i acceleració. Les proves de 32 casos,
+  inclòs el contrast a igual concurrència, queden al protocol de reproducció.
+### Revisió crítica independent
+
+- [x] Delimitar el punt de treball del 118. Explicitar la configuració del PF,
+  l'incompliment de base i l'abast dels rànquings i dels modes.
+- [x] Completar el resultat estàtic. El manuscrit contrasta les 296 parelles
+  que fallen malgrat dos N−1 que passen amb les 160 que passen malgrat un
+  N−1 amb nova violació de tensió. Amb el mateix cens, els tres criteris
+  de tensió donen 7.256, 16.699 i 27.675 N−2 amb problemes, i 12, 13 i 45
+  components empatats al màxim. La segona revisió confirma que, entre les
+  parelles amb dos N−1 que passen, fallen 296/21.321, 87/8.256 i 0/6,
+  respectivament. El manuscrit en dona els denominadors i resumeix a les
+  conclusions els líders per freqüència i pels MW separats en N−1 i N−2.
+- [x] Delimitar l'auditoria modal. El manuscrit separa la producció de
+  l'auditoria directa dels 766 casos que compleixen tots els límits de
+  tensió (2,93% dels 26.106 N−2 amb fallada modal heretada). El creixement
+  verificat es refereix a aquest subconjunt.
+- [x] Precisar la verificació numèrica. El manuscrit distingeix el
+  refinament sense projecció del càlcul amb tangent consistent, explica
+  els controls numèrics i desglossa els 7 diagnòstics modals dels 28
+  N−2 enviats al cas de 9 busos.
+- [x] Tancar el benchmark del pipeline. El manuscrit separa temps de
+  processament i total, documenta el cost en node-hores i delimita la cota
+  temporal amb les durades mesurades al job de 16 nodes.
+- [x] Verificar la reproducció. Repositoris públics, RAW verificat amb
+  SHA-256 i revisió del submòdul, i protocol amb les comandes del
+  benchmark complet i la selecció de l'auditoria modal. Per decisió de
+  l'usuari, l'enllaç al repositori del projecte queda fora del manuscrit.
+- [ ] Recollir la lectura final dels coautors i publicar-hi la revisió
+  amb el protocol actualitzat quan l'usuari ho autoritzi.
 
 El transitori de 65_1 queda com a seguiment. Un estudi de risc operatiu o
 d'encert de la poda modal requeriria una validació experimental específica.
 
 ## Objectiu i decisions vigents
 
+Mantenir el format IEEE del manuscrit. Les vuit pàgines són una referència
+de la versió actual. Es pot ampliar si cal espai per explicar el treball.
+
 Objectiu del projecte: executar una xarxa compatible de qualsevol mida
 passada com a fitxer i obtenir l'índex de risc i la cobertura per element.
+La pregunta aplicada és quins elements donen problemes en més escenaris
+quan cauen i quina conseqüència poden tenir en N−1 i N−2. L'índex compta
+escenaris amb problemes i els resultats per cas en mostren les conseqüències.
+Tots dos orienten la revisió d'elements. Una priorització de manteniment
+també necessita la probabilitat de fallada i l'efecte del manteniment.
+Al manuscrit, el cens es presenta com a «Exhaustive Static Contingency
+Assessment» i després s’abreuja a «static assessment».
 Al manuscrit i als seus SVG, els elements es mostren amb L-, G- o T-
 seguit del codi del fitxer, que es conserva a les dades.
 IEEE9 és la prova petita per depurar i validar. IEEE118 és el cas d'estudi
@@ -125,6 +168,37 @@ per configuració, dona 1,96× i 97,9% d'eficiència.
   No tornar a esborrar-la ni regenerar-la per reprendre un job interromput.
 - Monitor eliminat i salloc49574709 cancel·lat. No recrear-los ni prometre
   avisos automàtics amb el xat tancat. Slurm sí continua independentment.
+
+## BSC i següents passos
+
+- Fer servir la partició de CPU GPP amb el compte `bsc15`. `gp_debug`
+  és per a proves petites d'un node i fins a 120 min. Amb l'associació
+  actual, el compte només té un job de debug en execució alhora.
+  `gp_bsccs` és per a pipelines complets i proves multinode, amb un
+  límit de 2880 min per job segons `bsc_queues`. Si una prova necessita
+  GPU, parlar-ne amb l'usuari abans de reservar a ACC.
+- Prefixos de nom Slurm: `d_` per a `gp_debug` i `g_` per a `gp_bsccs`,
+  també en enviaments manuals. `pycompss_mn.sh` els posa automàticament.
+- Els benchmarks actuals fixen `COMPSs/3.4.post2609` i `python/3.12.1`.
+  El llançador carrega hdf5 i Python, neteja `PYTHONHOME` i `PYTHONPATH`,
+  carrega COMPSs i activa `.venv`. Mestre i workers usen `local_disk`;
+  la BD, els logs i els informes es desen al disc compartit.
+- A GPP estàndard, BSC assigna 2 GB per CPU sol·licitada. El llançador
+  demana CPU i deixa que Slurm assigni la memòria. El valor per defecte
+  de `NATIVE_THREADS` és 1. `COMPUTING_UNITS` reserva slots per tasca:
+  el valor per defecte és 1; les comparacions actuals del 118 en reserven 4.
+- Fixar el límit amb `EXEC_TIME` al llançar COMPSs. El llançador prescindeix
+  de `--wall_clock_limit`; ampliar només el límit de Slurm d'un job en marxa
+  no amplia el límit intern de COMPSs.
+
+1. IEEE 118: validar la comparació completa d'1, 2, 4, 8 i 16 nodes i el
+   contrast a igual concurrència. Verificar informes, diagnòstics i
+   recomptes abans d'incorporar els temps i les node-hores al manuscrit.
+2. Manuscrit IEEE 118: recollir la revisió dels coautors i tancar la versió
+   d'enviament. El 9 és una prova de validació del pipeline.
+3. ACTIVSg2000: identificar l'expressió i el component que provoquen
+   la divisió per zero. Comparar el tall amb el cas base. És un experiment
+   independent del manuscrit IEEE 118.
 
 ## Git i mapa de codi
 
@@ -252,26 +326,45 @@ El manuscrit hi afegeix els segons de processament del mestre i del cens
 per separat: 252,38 i 2,59 s al 9, 6.399,87 i 2.317,88 s al 118.
 
 Comparació completa del 118 des de zero amb 1, 2, 4, 8 i 16 nodes,
-enviada l'11/12 a gp_bsccs (jobs 50001636, 50001637, 50001638,
-50001639 i 50001707, respectivament).
+reenviada l'11/12 a gp_bsccs amb prefix g_ (jobs 50011110, 50011111,
+50011113, 50011114 i 50011116, respectivament). Els cinc jobs originals
+50001636–50001639 i 50001707 s'han cancel·lat abans d'arrencar.
 Cada job crea el catàleg i la BD, executa N−1 amb mode dominant i
 poda N−2, i genera informes, cens estàtic i rànquings. Al mateix lot
 s'utilitza el RAW original, el mateix motor i el mòdul COMPSs
 3.4.post2609. Configuració comuna: 16 slots de worker per node, CU=4,
 un fil natiu, batch-size 1, límit 12 h, bases i memòries cau separades.
 Manifest dels jobs i logs a
-\`outputs/validation/ieee118_e2e_Io8HAdL3/jobs.tsv\` i a les carpetes per node.
+`outputs/validation/ieee118_e2e_XCSraRF4/jobs.tsv` i a les carpetes per node.
 Pendent de contrastar temps de paret i node-hores de Slurm, temps de
 processament, informes i cens, i la coincidència dels diagnòstics i
 recomptes del catàleg complet. L'auditoria modal directa dels 766 N−2
 és un experiment separat.
 
-Al manuscrit, el límit inferior ideal amb les durades de referència
-(49930932) és 43,4 min: el cens en sèrie (2317,88 s), l'informe de risc
-(5,30 s) i el N−1 més llarg (282,56 s, cas 33) són seqüencials. L'arrencada,
+Contrast complementari a igual concurrència, enviat l'11/12 a gp_bsccs:
+50011377 (1 node amb 32 slots) i 50011379 (2 nodes amb 16 slots per
+node). Mateix lot verificat de 32 N−1 del benchmark, CU=4, vuit tasques
+simultànies, un fil natiu, un mode dominant i memòria cau buida per job.
+Una execució per configuració, sense informes ni cens. Manifest i IDs a
+`outputs/validation/ieee118_equal_concurrency_rY4DvG5i/`. Pendent de
+verificar el temps i l'acord dels 32 diagnòstics i exponents.
+
+Resultats validats el 13/12. Els set jobs del 118 van completar-se amb
+codi 0. Pipeline complet d’1, 2, 4, 8 i 16 nodes: 04:07:30, 02:26:39,
+01:35:32, 01:10:47 i 00:56:29, respectivament. Processament del mestre:
+12404,18; 6298,43; 3254,37; 1738,77 i 897,52 s. El cens dura 2294–2316 s.
+Els cinc informes existeixen i coincideixen els 28680 diagnòstics del
+cens i de la BD, cas per cas. Diferència modal màxima respecte d’1 node:
+1,23·10⁻⁹ s⁻¹. Acceleració total 4,38× i de processament 13,82× a 16 nodes.
+A igual concurrència, 1 i 2 nodes: 15:53 i 15:43 de temps de paret,
+909,51 i 893,97 s de processament; 32 diagnòstics i modes coincidents.
+Una execució per configuració en aquestes dues comparacions.
+
+Al manuscrit, el límit inferior amb les durades del job de 16 nodes
+(50011116) és 42,6 min: el cens en sèrie (2308,54 s), l'informe de risc
+(6,04 s) i el N−1 més llarg (242,32 s, cas 29) són seqüencials. L'arrencada,
 el catàleg, la criba N−2 i els gràfics afegeixen temps. El protocol de
-rendiment recull les fonts. Refer el càlcul amb les noves execucions si
-les durades de les fases canvien.
+rendiment recull les fonts.
 
 Auditoria modal N−2 del 10/12 a
 `outputs/validation/ieee118_n2_voltage_audit_BWEVElAV/`. Inclou els 766
@@ -288,6 +381,62 @@ El resum 49977731 va generar `audit_report.md`, `audit_cases.csv` i
 la selecció. Tots tenen creixement verificat (+26,52 a +33,37 s⁻¹),
 residu relatiu ≤4,90·10⁻⁹ i tancament escalat ≤1,78·10⁻⁵. El resultat
 corrobora les etiquetes modals heretades dins del subconjunt auditat.
+
+## Pilot ACTIVSg2000
+
+Experiment independent del manuscrit IEEE 118. Els seus diagnòstics,
+resultats i execucions queden fora d'aquest manuscrit.
+
+RAW sintètic original `stability_analysis/stability_analysis/data/raw/ACTIVSg2000.RAW`,
+2000 busos i 60 Hz. El motor importa 3750 elements elegibles, que donarien
+7.029.375 parelles N−2. Primer només prova un N−1: cas 1 de la BD del
+pilot, tall de la línia `1001_1064_1`, amb el circuit paral·lel en servei.
+Job 50008375 a gp_debug, 1 node, 16 CPU sol·licitades, màxim 2 h, un fil
+natiu i un mode dominant. BD i logs a
+`outputs/validation/activsg2000_CAEQKKjM/debug/`. Slurm: completat en
+16 min 41 s, codi 0. El cas ha trigat 939,79 s, manté una illa i el PF
+convergeix. La ruta modal ha desat `small_signal_error` per
+`ZeroDivisionError: float division by zero`, sense modes. Els logs actuals
+només contenen el diagnòstic desat, sense traça de l’excepció.
+Repetició del mateix ID amb traça completa al job 50009721 (gp_debug,
+1 node, 16 CPU, 2 h), al directori
+`outputs/validation/activsg2000_CAEQKKjM/trace_wKZoo3ru/`. Crida el
+mateix camí modal des del procés local del pipeline i escriu la traça
+abans que es capturi l’excepció, amb una BD i memòria cau independents.
+Completat en 17 min 38 s, mateix `small_signal_error` amb el flux convergit.
+`trace-50009721.err` situa la divisió per zero a `build_emt_problem`,
+en avaluar un paràmetre dinàmic inicial a t=0 (`emt_problem_template.py`,
+`_initialize_runtime_parameter_values` → `symbolic.py`, `BinOp.eval_uid`).
+La integració EMT i Arnoldi encara no han començat. Els reproductors
+actuals són 50011130 (tall) i 50011131 (cas base) a gp_debug amb prefix
+`d_`. Els intents anteriors, 50010472–50010473, 50011030–50011031 i
+50011117–50011118, s'han cancel·lat.
+Capturen l’expressió, l’índex, el valor i l’origen dels operands, amb
+un node per job i el motor original. Manifest i diagnòstics sota
+`outputs/validation/activsg2000_CAEQKKjM/detail_6PscHPb5/`.
+Els dos jobs han acabat (tall: 21 min 59 s; base: 24 min 7 s). Tots
+dos reprodueixen la divisió per zero abans d’integrar EMT: la càrrega
+`5280_1` té P=Q=0 al RAW, i la inicialització de `R_A` avalua
+`Vm_safe² / (3 * Pl0_A)` amb `Pl0_A=0`. El flux convergeix i no es
+calculen modes. Prova del filtre EMT de càrregues completament nul·les
+en una còpia del pipeline sota
+`outputs/validation/activsg2000_CAEQKKjM/zero_load_CN6Yj6KQ/`. La prova
+local selecciona per ometre només `5280_1`, `5340_2` i `5425_2` i conserva
+càrregues reactives, ZIP i amb injecció per fase. Validació integrada a
+`gp_debug`: 50014904 (tall) i 50014905 (cas base). Tots dos van arribar
+a la ruta modal després del flux convergit i van esgotar el límit de 2 h.
+Els logs només marquen l’entrada a EMT; no permeten confirmar que
+el muntatge hagi acabat ni localitzar la fase lenta. Pendent fer una
+prova amb marques per fase i més marge abans de provar dos nodes.
+A petició de l’usuari, reenviats a `acc_bsccs` amb un node i 48 h:
+50037808 (tall) i 50037809 (base), sense demanar GPU. Mesuren el progrés
+per fase EMT/Floquet i escriuen una traça de pila cada 15 min. Manifest
+a `outputs/validation/activsg2000_CAEQKKjM/acc_phases_EVOpF9d7/jobs.tsv`.
+Els dos intents ACC es van cancel·lar mentre esperaven. Job actual:
+50081550, només cas base, 1 node i 12 h a `gp_bsccs`, amb el mateix
+registre per fase i traça periòdica. Manifest a
+`outputs/validation/activsg2000_CAEQKKjM/gpp_phases_bvUryWmF/jobs.tsv`.
+Decidir si es repeteix el tall un cop revisat el resultat del cas base.
 
 ## Criticitat directa per nivell
 
@@ -330,11 +479,18 @@ parelles en què tots dos talls simples passen els controls estàtics,
 296 presenten problemes directes (70 illes, 3 PF i 223 tensions).
 
 `ranking.csv`, `ranking.svg` i `interactions.svg` desats al cens. Hi ha
-12 components empatats amb 239/239 problemes. Entre els que passen
+12 components empatats amb 239/239 problemes. La taula III mostra els deu
+primers índexs globals, els deu més alts per tipus i els dotze empats amb el
+diagnòstic N−1 i el company N−2 que deixa més demanda nominal fora de
+l'illa de referència. Entre els que passen
 en N−1, les línies 70–71 i 71–72 encapçalen l'índex amb 78/239 (32,6%).
 Limitant la comparació a companys que també passen els controls N−1,
 cadascuna té 46/206 (22,3%). El manuscrit recull l'índex, la taula amb
-companys i la figura d'interaccions. La cobertura modal dels N−2 és
+companys i la figura d'interaccions. El pipeline genera
+automàticament el gràfic de freqüència i impacte amb el cens complet
+(\`frequency_impact.svg\`). La figura del paper destaca el generador
+G-10_1, els 110 MW de la parella L-77_78_1/L-79_80_1 i el contrast
+N−1/N−2 de la línia L-110_112_1. La cobertura modal dels N−2 és
 selectiva. Pilot EMT/Floquet a gp_debug amb tres N−2 que passen el cens
 estàtic i tenen els dos N−1 amb criteri estàtic relatiu satisfet.
 Cas 20296 (línies 70–71 i 70–74, job 49927920), 26721 (generador 4_1 i trafo
@@ -1003,28 +1159,3 @@ outputs/validation/ieee9_base/20261201T145416Z_1877205/ i
 arbitràriament el llindar1e-6. Modes seleccionats no certifiquen tot l’espectre.
 73tests de l’adaptador i66tests de projecte havien passat abans dels últims
 canvis del validador. No atribuir els95tests històrics de pedaços al motor remot.
-
-## BSC i següent pas
-
-Posar al principi del nom dels jobs nous el prefix `debug_` per a
-`gp_debug` i `general_` per a `gp_bsccs`, també en enviaments manuals.
-Els llançadors del projecte ja ho fan automàticament.
-
-Proves petites a gp_debug,1node,màxim120min. L’usuari prefereix marge:
-validador ja demana2h. Pipelines completes autoritzades a gp_bsccs;
-9actual8h. Màxim conegutgeneral2880min. QOSMaxJobsPerUserLimit impedeix
-simultanisdebug: els validadors esperen el118. No hi ha salloc ni monitor.
-COMPSs3.4.post2609, hdf5+Python3.12.1 abans de .venv; unsetPYTHONHOME/PYTHONPATH.
-local_disk per master/worker; BD i informes persistents al compartit.
-Sense --mem (2GB/CPU per defecte); threadsOMP/MKL/OPENBLAS/NUMEXPR1.
-COMPUTING_UNITS1 reserva un core per tasca. No afegir --wall_clock_limit:
-enqueue_compss el deriva d’EXEC_TIME. Ampliar només Slurm no amplia COMPSs.
-
-1. Revalidar els jobs de la taula, llegir logs i BD/informes; no duplicar pipeline9.
-2. Comparar els dos solvers al9 amb criteris numèrics, no només exitcode/temps.
-3. Al 118, revisar alternatives a l'Arnoldi actual i com validar els modes
-   obtinguts. Els perfils ja separen la construcció de l'operador i ARPACK.
-4. Paper després de validar. No copiar benchmark118~87.6s de trunk: utilitza
-   un altre model/dades i omple seqüències absents. No aplicable al nostreRAW.
-   ML=multilineal: pipeline actualNOusaML. La conversió globalEMT del missatge
-   extern no és al checkout; l’usuari no pot aportar commit/diff, no insistir.

@@ -15,9 +15,16 @@ La ruta del RAW dins aquell submòdul només identifica el fitxer estàtic utili
 
 ## Reproducibility record
 
+The [workflow repository](https://github.com/CITCEA-UPC/probabilistic_contingencies)
+and both submodules are public. The checked-in submodule URLs use GitHub SSH.
+See the [setup instructions](../README.md#setup) for the Python environment.
+The generated databases, reports and Slurm logs reside under `outputs/`.
+
 - **Network snapshot.** `stability_analysis/stability_analysis/data/raw/IEEE118busNREL.raw`,
   PSS/E RAW v34, 50 Hz. SHA-256
   `5d0f3d1ccbb641e7c7f75fb71eb7f9ce42d5d50bb658137e4449fb03e84c0882`.
+  The file is tracked at this path within the `stability_analysis` submodule
+  at revision `49c9064768584149f93118eee6ef2471bef1e237`.
 - **Software.** The 118-bus production configuration and the repeated 32-case
   benchmark used VeraGrid TenSyGrid revision
   `11ce9bd95cd2e5b878d0a944ed7567dcfa25becd`. The earlier 14-case concurrency
@@ -308,8 +315,13 @@ in these runs:
 Both configurations used four computing units per task and set native
 numerical-library thread counts to one. The ratios of the median times are
 1.96× for processing and 1.90× for Slurm elapsed time. The median cost
-increases from 0.4994 to 0.5244 node-hours. A node-placement comparison
-would require an equal-concurrency control.
+increases from 0.4994 to 0.5244 node-hours. The complementary equal-concurrency control used the same 32 cases and
+eight simultaneous tasks, with 32 worker slots on one node or 16 per node
+on two nodes and four computing units per task. The single runs took 953
+and 943 s of Slurm elapsed time (909.51 and 893.97 s of master processing),
+with matching diagnoses and modes. This gives an observed elapsed-time
+speedup of 1.01. The jobs and logs are listed under
+outputs/validation/ieee118_equal_concurrency_rY4DvG5i/.
 
 To reproduce one repetition, put the 32 IDs above on a single line in
 `ids.txt`. Use a completed catalogue of the original 118-bus snapshot as
@@ -332,9 +344,55 @@ VERAGRID_EMT_INIT_CACHE_DIR="$run/emt_init_cache" \
   --pilot-dominant --skip-risk --batch-size 1
 ```
 
+## Reproduce the complete 118-bus benchmark
+
+From the repository root on MareNostrum 5, use the following command once
+for each node count (1, 2, 4, 8 and 16), with the BSC project account
+assigned to the user. Each run starts with a fresh catalogue and EMT cache.
+
+```bash
+nodes=16
+project=bsc15
+grid="$PWD/stability_analysis/stability_analysis/data/raw/IEEE118busNREL.raw"
+mkdir -p "$PWD/outputs/validation"
+run=$(mktemp -d "$PWD/outputs/validation/ieee118_e2e_${nodes}n_XXXXXXXX")
+printf '%s  %s\n' \
+  5d0f3d1ccbb641e7c7f75fb71eb7f9ce42d5d50bb658137e4449fb03e84c0882 "$grid" |
+  sha256sum --check
+PROJECT="$project" QOS=gp_bsccs EXEC_TIME=720 NUM_NODES="$nodes" \
+CPUS_PER_NODE=16 WORKER_IN_MASTER_CPUS=16 COMPUTING_UNITS=4 \
+NATIVE_THREADS=1 PYTHON_MODULE=3.12.1 COMPSs_VERSION=3.4.post2609 \
+LOG_DIR="$run" VERAGRID_EMT_INIT_CACHE_DIR="$run/emt_init_cache" \
+MPLBACKEND=Agg MPLCONFIGDIR="$run/matplotlib" TRACING= \
+./pycompss_mn.sh --grid "$grid" --db "$run/results.db" \
+  --risk-out "$run/risk_analysis" \
+  --static-census-out "$run/risk_analysis/static_census" \
+  --n2-conditioned --pilot-dominant --batch-size 1
+```
+
+Record Slurm elapsed seconds for the whole job, `processing_total_s` from
+`PROCESS_PERFORMANCE` in the job output and `seconds` from
+`risk_analysis/static_census/summary.json`. Check agreement in all
+28,680 production diagnoses and in the static case outcomes across node counts.
+The reported timing series predates the addition of the frequency–impact
+SVG to the final reporting stage.
+
+The separate modal audit uses the intersection of production N−2 cases
+with reason `n2_inherited_modal_instability` in
+`risk_analysis/IEEE118busNREL_scenarios.csv` and case IDs with status
+`pf_within_checked_limits` in `risk_analysis/static_census/cases.csv`.
+Extract the case IDs from `source_ids` in the scenarios file and
+`contingency_id` in the census. The intersection contains 766 IDs. The
+reported audit used a 24-case pilot and two batches of 371. Give each
+batch a separate copy of the completed production database and a fresh
+cache, and pass the batch's comma-separated IDs using
+`--db <copy> --ids <ids> --pilot-dominant --skip-risk --batch-size 1`.
+Compare the growth rates, eigenpair residuals and scaled closure errors
+with the one-mode settings above.
+
 ## Límit inferior del temps del pipeline complet
 
-Amb els temps mesurats a la passada de dos nodes 49930932, suposem
+Amb els temps mesurats a la passada de 16 nodes 50011116 del benchmark complet, suposem
 durades de tasca fixes i concurrència il·limitada en la fase PyCOMPSs.
 El mestre executa l'informe i el cens en sèrie després de tancar els
 resultats i la criba. La durada del job en aquest model és com a mínim
@@ -342,12 +400,13 @@ la suma d'aquests termes:
 
 | Terme | Font | Segons |
 | --- | --- | ---: |
-| Tasca N−1 més llarga, cas 33 | Màxim d'\`execution_time\` dels 239 N−1 a la BD | 282,56 |
-| Informe de risc | \`risk_reports_s\` del log del mestre | 5,30 |
-| Cens estàtic en sèrie | \`seconds\` del resum del cens | 2317,88 |
-| **Límit inferior parcial** | **Suma de les tres fases** | **2605,75** |
+| Tasca N−1 més llarga, cas 29 | Màxim d'\`execution_time\` dels 239 N−1 a la BD | 242,32 |
+| Informe de risc | \`risk_reports_s\` del log del mestre | 6,04 |
+| Cens estàtic en sèrie | \`seconds\` del resum del cens | 2308,54 |
+| **Límit inferior parcial** | **Suma de les tres fases** | **2556,90** |
 
-Equival a 43,43 min. L'arrencada i el tancament del runtime, la creació
+Equival a 42,62 min. La BD, el log i el resum del cens són al subdirectori
+`node_16` del manifest `outputs/validation/ieee118_e2e_XCSraRF4/jobs.tsv`. L'arrencada i el tancament del runtime, la creació
 del catàleg, la criba i persistència dels N−2, l'avaluació base del
 cens i els gràfics dels rànquings se sumen a aquests termes. El límit
 descriu la implementació i les durades mesurades al job de referència.

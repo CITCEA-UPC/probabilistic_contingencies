@@ -565,7 +565,7 @@ def main():
 
         print(f"Running direct static census for the complete catalogue in {census}.", flush=True)
         run_census(config.DB_FILE, census)
-        write_total_ranking(census, census / "ranking.svg")
+        write_total_ranking(census, census / "ranking.svg", impact=census / "frequency_impact.svg")
         plot(census, census / "interactions.svg", top=8)
 
 

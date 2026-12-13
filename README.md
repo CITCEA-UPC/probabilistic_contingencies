@@ -15,6 +15,10 @@ source .venv/bin/activate
 python -m pip install -r requirements.txt
 ```
 
+To initialize the public submodules over HTTPS, use
+`git -c url.https://github.com/.insteadOf=git@github.com: submodule update --init --recursive`
+as the first setup command.
+
 The local launcher runs tasks in series. The MareNostrum launcher loads Python and COMPSs through the cluster modules and uses the project virtual environment.
 
 ## Run the pipeline
@@ -107,7 +111,8 @@ Replace `2` with a contingency ID from the selected database. With `--no-show` a
 
 Full runs with `local_exec.sh` evaluate every catalogue case directly
 after generating the risk report. The census writes `ranking.csv`,
-`ranking.svg` and `interactions.svg` in a `static_census/` subdirectory of
+`ranking.svg`, `interactions.svg` and `frequency_impact.svg` in a
+`static_census/` subdirectory of
 the report directory. Repeated runs create a new census directory.
 Use `--skip-static-census` to omit this phase.
 
@@ -128,7 +133,25 @@ python -m validation.static_census --db /absolute/path/to/results.db --out "$run
 python -m validation.plot_criticality --census "$run" --out "$run/ranking.svg"
 ```
 
-The census writes `cases.csv`, `elements_n1.csv`, `elements_n2.csv` and `summary.json`. The ranking command requires a complete census and writes an SVG figure and a CSV with the aggregate index, unresolved bounds, single-outage outcome and worst companion outage. Use `--view interactions` for the plot restricted to pairs whose single outages both pass the static checks.
+The census writes `cases.csv`, `elements_n1.csv`, `elements_n2.csv` and
+`summary.json`. The ranking command requires a complete census and writes
+the SVG and `ranking.csv`, with one row per component:
+
+- `index_lower` gives the fraction of cases with an observed static problem.
+  `index_upper` includes cases whose outcome is unresolved.
+- `n1` gives the single-outage outcome. `n2_problems` and `n2_cases` give
+  the problematic and total double outages involving the component.
+- `worst_partner` and `worst_case_id` identify a double outage selected by
+  outcome priority: islanding, power-flow nonconvergence, then a new voltage
+  violation. For islanding, `worst_impact` gives nominal demand outside the
+  reference island in MW. For a new voltage violation, it gives the number
+  of buses with new violations. The measurements have separate units.
+
+Use `--view interactions` for the plot restricted to pairs whose single
+outages both pass the static checks. Use `--view frequency-impact` to
+plot the static index against the largest nominal demand separation
+observed in a double outage involving each component. The pipeline
+generates this graph automatically with the complete static assessment.
 
 ## Build the paper
 

@@ -64,8 +64,8 @@ TRACING="${TRACING:-}"                              # p. ex. TRACING="--tracing"
 
 # El prefix és visible fins i tot si squeue retalla el nom.
 case "$QOS" in
-    gp_debug) job_prefix=debug ;;
-    gp_bsccs) job_prefix=general ;;
+    gp_debug) job_prefix=d ;;
+    gp_bsccs) job_prefix=g ;;
     *) job_prefix="$QOS" ;;
 esac
 if [[ "$JOB_NAME" != "${job_prefix}_"* ]]; then
