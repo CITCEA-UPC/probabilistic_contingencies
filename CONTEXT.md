@@ -65,16 +65,21 @@ Objectiu: fer del cens estàtic i les interaccions el resultat principal del
   SHA-256 i revisió del submòdul, i protocol amb les comandes del
   benchmark complet i la selecció de l'auditoria modal. Per decisió de
   l'usuari, l'enllaç al repositori del projecte queda fora del manuscrit.
-- [ ] Recollir la lectura final dels coautors i publicar-hi la revisió
-  amb el protocol actualitzat quan l'usuari ho autoritzi.
+- [x] Enviar als coautors el PDF intern v2.0 de 9 pàgines. L'Alexandre
+  confirma l'enviament el 13 de desembre de 2026.
+- [ ] Recollir els comentaris dels coautors i preparar la versió d'enviament
+  i el suplement de reproducció.
 
 El transitori de 65_1 queda com a seguiment. Un estudi de risc operatiu o
 d'encert de la poda modal requeriria una validació experimental específica.
 
 ## Objectiu i decisions vigents
 
-Mantenir el format IEEE del manuscrit. Les vuit pàgines són una referència
-de la versió actual. Es pot ampliar si cal espai per explicar el treball.
+Mantenir el format IEEE i escriure els títols del manuscrit amb majúscula
+inicial, sigles i noms propis. La versió actual té nou pàgines
+i es pot ampliar si cal espai per explicar el treball.
+La còpia interna per als coautors porta la versió v2.0 (13 de desembre
+de 2026) en una nota a la primera pàgina.
 
 Objectiu del projecte: executar una xarxa compatible de qualsevol mida
 passada com a fitxer i obtenir l'índex de risc i la cobertura per element.

@@ -19,7 +19,7 @@
 
 \begin{document}
 
-\title{Task-Based N--1 and N--2 Contingency Analysis: An IEEE 118-Bus Case Study}
+\title{Task-based N--1 and N--2 contingency analysis: An IEEE 118-bus case study}
 
 \author{Alexandre~Gràcia-Calvo\orcidlink{0009-0009-6728-6713},
         Eduardo~Iraola\orcidlink{0000-0002-0837-7086},
@@ -29,11 +29,12 @@
         Pablo~de~Juan~Vela\orcidlink{0000-0002-6393-1975},
         and~Eduardo~Prieto-Araujo\orcidlink{0000-0003-4349-5923}, \IEEEmembership{Senior~Member, IEEE}%
 \thanks{A. Gràcia-Calvo, E. Iraola, F. Rossi, J. C. Olives-Camps, C. Herrera Vázquez, and E. Prieto-Araujo are with CITCEA-UPC and BSC, Barcelona, Spain. P. de Juan Vela is with eRoots Analytics SL, Barcelona, Spain.
-E-mail: alexandre.gracia@upc.edu, eduardo.iraola@bsc.edu, francesca.rossi@upc.edu, juan.carlos.olives@upc.edu, carlos.herrera.vazquez@upc.edu, pdejuan@eroots.tech, eduardo.prieto-araujo@upc.edu}}%
+E-mail: alexandre.gracia@upc.edu, eduardo.iraola@bsc.edu, francesca.rossi@upc.edu, juan.carlos.olives@upc.edu, carlos.herrera.vazquez@upc.edu, pdejuan@eroots.tech, eduardo.prieto-araujo@upc.edu}%
+\thanks{Internal manuscript version v2.0 (13 December 2026).}}%
 
 % Headers
 \markboth{IEEE Transactions on Power Systems}%
-{Gr\`acia-Calvo \MakeLowercase{\textit{et al.}}: Task-Based Contingency Analysis}
+{Gr\`acia-Calvo \MakeLowercase{\textit{et al.}}: Task-based contingency analysis}
 
 \maketitle
 
@@ -59,14 +60,14 @@ In this revision of our earlier study~\cite{graciacalvo2025preprint}, each simul
 
 In the IEEE 118-bus snapshot, the conditioned workflow assigns a failure to every double outage. Every component therefore has the same N--2 failure fraction under that policy. To see which components and pairs differ, we run the static checks on the full catalogue. We also measure how the complete workflow scales from one to 16 nodes with fixed per-node settings.
 
-\section{Contingency Assessment and Scientific Semantics}
+\section{Contingency assessment and scientific semantics}
 \label{sec:method}
-\subsection{Unique Simultaneous Outages}
+\subsection{Unique simultaneous outages}
 The eligible elements are AC lines, two-winding transformers and generators. Each simulation starts from the original network, disables the selected elements and solves for the resulting configuration. Disabling $i$ and $j$ yields one configuration, so the catalogue contains one entry for the unordered pair $\{i,j\}$. A study of ordered outages would also model the network state after the first outage and the time elapsed before the second. Each simulation retains the supplied equipment parameters, reference-bus assignments and operating setpoints.
 
 The 118-bus input is the PSS/E RAW v34 snapshot stored as \texttt{IEEE118busNREL.raw}. Its header identifies the University of Washington IEEE 118-bus archive~\cite{uw_ieee118_archive} and specifies a nominal frequency of \SI{50}{\hertz}. The EMT simulations use that supplied frequency and a fundamental period of \SI{20}{\milli\second}. The snapshot contains 175 lines, 11 two-winding transformers and 53 generators. Component labels prefix the original input code with \texttt{L-} for lines, \texttt{T-} for transformers and \texttt{G-} for generators. The complete catalogue therefore contains 239 N--1 cases and $\binom{239}{2}=28{,}441$ unique N--2 cases, for a total of 28,680 contingencies. This count includes every enumerated outage, regardless of its eventual outcome or whether screening assigns its classification. The base case is evaluated separately.
 
-\subsection{Numerical Path and Outcome Classification}
+\subsection{Numerical path and outcome classification}
 The worker first computes the connected components of the post-contingency network and terminates the evaluation if the network separates into islands. It then solves the balanced AC power flow and proceeds to EMT only if the power flow converges. The power-flow settings preserve the supplied reference bus and disable reactive-limit enforcement and distributed slack. The balanced solution supplies the EMT operating point. The workflow uses VeraGrid for EMT initialization, time integration and Floquet analysis~\cite{veragrid_emt}. It checks initialization and numerical convergence before extracting modes.
 
 The assessment classifies network separation, observed power-flow nonconvergence and any verified Floquet exponent with real part above $10^{-6}\ \mathrm{s}^{-1}$ as failures. Power-flow nonconvergence is a criterion of the study. An exception without an observed convergence result, an invalid EMT initial state or an inconclusive modal computation yields an unresolved outcome. The standard path classifies cases as stable when the EMT health checks pass and no computed mode exceeds the growth threshold. This classification covers the selected modes.
@@ -75,7 +76,7 @@ Garcia et al.~\cite{garcia2022} used a Poincar\'e--Krylov method to study period
 
 The EMT model combines the supplied static network data with generic Sauer--Pai synchronous machines equipped with governors, exciters and stabilizers. The network uses three-phase $\pi$ equivalents for lines and transformers and floating-star resistive--inductive load equivalents.
 
-\subsection{Outcome-Conditioned Pruning}
+\subsection{Outcome-conditioned pruning}
 Weckesser and Van Cutsem~\cite{weckesser2018} use dynamic simulations to select which contingency sequences to extend. Our workflow assesses single outages first and uses their outcomes to prune simulation tasks from the catalogue of simultaneous double outages. In the two-level dependency graph, single outages precede the double outages that contain them. Each double outage is a single leaf shared by its two constituent single outages. Pruning removes the simulation task for that leaf while retaining its catalogue entry and the reason it was skipped.
 
 A double outage containing a failed single outage inherits a failure under the screening policy. When both constituent single outages have failed at different stages, the recorded reason follows this priority: islanding, power-flow nonconvergence, then a growing Floquet mode. Removing an additional element preserves separation into islands when the bus set is fixed and only connectivity is removed. Inherited power-flow and modal failures express the screening policy, since the second outage can change the post-contingency solution. A double outage with an unresolved single outage and no confirmed failure remains unresolved. A pair proceeds to direct evaluation when both constituent single outages have converged power flow and a stable classification. The double outage then follows the same staged checks with the standard modal path.
@@ -91,10 +92,10 @@ Figure~\ref{fig:conditioned-workflow} illustrates task submission and pruning fo
 \label{fig:conditioned-workflow}
 \end{figure}
 
-\subsection{Exhaustive Static Contingency Assessment}
+\subsection{Exhaustive static contingency assessment}
 We evaluate \textbf{every N--1 and N--2 contingency} in the catalogue for islanding. For each connected case, we solve the balanced AC power flow and check bus voltages against the limits in the input. The relative voltage criterion counts buses that violate a limit and were within their limits in the base case, with a tolerance of $10^{-6}$~p.u. at each limit. The base case already has a violation at bus 38. The static assessment records violation magnitudes separately. For islanded cases we report the nominal demand outside the reference-bus island. This quantity measures separation from the reference island. Estimating unserved demand would require an operating assessment for each island. The input provides no positive branch thermal ratings for this case study.
 
-\subsection{Coverage-Aware Component Vulnerability}
+\subsection{Coverage-aware component vulnerability}
 Risk-based security assessment typically combines contingency likelihood and severity~\cite{ni2003}. Here the vulnerability index measures the frequency of classified failures among catalogue cases involving component $i$. For outage level $k\in\{1,2\}$, let $M_i^{(k)}$ be the number of cases involving $i$, $F_i^{(k)}$ the number classified as failures, and $U_i^{(k)}$ the number left unresolved. For $M_i^{(k)}>0$, the index bounds are
 \begin{equation}
 \begin{aligned}
@@ -121,25 +122,25 @@ The pooled index sums the counts from both levels before forming the ratios. In 
 
 For the static assessment, $F_i^{(k)}$ counts observed islanding, balanced power-flow nonconvergence, or voltage-limit violations in a bus that met its limit in the base case. The static assessment uses no inherited classifications. The resulting index measures the prevalence of observed static problems under these checks. Modal outcomes are reported separately.
 
-\section{Task-Based Execution and Result Management}
-\subsection{Current Task Granularity}
+\section{Task-based execution and result management}
+\subsection{Current task granularity}
 The master loads contingency definitions and submits one PyCOMPSs task per simulated case. A task loads the network, applies the outage, executes the applicable numerical stages and returns a structured result. In conditioned execution, the master commits the single-outage results before selecting double outages. It persists the inherited failures and unresolved outcomes assigned to skipped cases. Within each stage, parallelism is across simulated contingencies.
 
 The runtime distributes independent cases within each stage. An islanding case can return after a connectivity check, while a case requiring Floquet analysis can occupy a worker for several minutes. Pruning reduces the number of cases submitted and can change the mix of task durations seen by the scheduler. The requested computing units set the reservation per task. The concurrency experiment varies the worker slots while keeping that reservation fixed.
 
-\subsection{Persistence and Resumption}
+\subsection{Persistence and resumption}
 Workers do not access SQLite. The master receives results and writes transactions in batches, avoiding concurrent worker writes to the shared database. The batch-size setting controls results per transaction, not the number of concurrently scheduled tasks. Tasks are submitted before the master collects successive batches in submission order. A slow case can therefore delay persistence even when results from later batches are ready.
 
 Committed batches survive interruption, and a subsequent pending-only run selects unfinished cases. Application-level resumption starts from the transaction records. Results that completed behind an earlier batch can be lost when the job stops before persistence. Their futures are released after the master commits their results.
 
-\subsection{Candidate Workflow Extensions}
+\subsection{Candidate workflow extensions}
 Separating inexpensive checks from EMT and modal tasks could expose stage dependencies and allow stage-specific resource requirements. Any such extension must be compared with the existing one-task-per-case baseline using identical physical models and outcome rules. Its usefulness depends on scheduling, serialization and model-transfer costs; more tasks do not automatically imply better performance. This extension is proposed experimental work and is not part of the currently running implementation.
 
-\section{Experimental Design}
-\subsection{Numerical Verification and Application Coverage}
+\section{Experimental design}
+\subsection{Numerical verification and application coverage}
 The IEEE 118-bus case measures contingency outcomes, coverage and parallel performance. Scalar and 9-bus checks support numerical verification. On the 118-bus model, we check periodic closure and eigenpair residuals, compare with dense eigenanalysis of the same operator, and use time-step refinement and nonlinear EMT perturbations to assess the computed dominant mode.
 
-\subsection{Performance Protocol}
+\subsection{Performance protocol}
 The parallel benchmarks ran on the general-purpose partition (GPP) of the MareNostrum~5 supercomputer at the Barcelona Supercomputing Center. Standard GPP nodes have two Intel Xeon Platinum 8480+ processors (Sapphire Rapids), each with 56 physical cores and a nominal base frequency of 2.0~GHz, for a total of 112 physical cores per node. The partition uses an InfiniBand NDR200 interconnect~\cite{mn5_bsc}. Following Hoefler and Belli~\cite{hoefler2015benchmarking}, the multinode protocol fixes the submitted workload, engine revision and numerical tolerances. The master processing timer starts when the master loads the selected definitions and runs through task submission, collection, persistence and future release. Slurm elapsed time includes application startup and shutdown. Queue waiting is measured separately. We calculate allocated node-hours from the number of nodes and Slurm elapsed time. Results distinguish directly evaluated cases from resolved classifications, including inherited failures. The reduction in task count from pruning and the speedup for a fixed set of submitted tasks are reported separately.
 
 For a fixed workload, let $T(n)$ be the elapsed time on $n$ nodes.
@@ -147,14 +148,14 @@ Speedup for either the complete workflow or the task-processing phase
 is $S(n)=T(1)/T(n)$, using the same timing scope in both terms. The
 workflow uses PyCOMPSs~3.4.
 
-\section{IEEE 118-Bus Results and Performance Evaluation}
-\subsection{Supporting Numerical Verification}
+\section{IEEE 118-bus results and performance evaluation}
+\subsection{Supporting numerical verification}
 An analytical scalar reference and a 9-bus network were used for development and numerical checks. The scalar reference recovers stable and unstable signs with approximately first-order exponent convergence under the current tangent-history initialization. The 9-bus checks show sensitivity of periodic closure to time step and simulated duration, and compare selected eigenpairs with the dense spectrum of the same discrete operator. Detailed development measurements are retained in the project documentation. A full workflow check on the 9-bus input used the standard 12-mode path. The screening stage inherited islanding for 30 of the 66 double outages and left eight unresolved because of a single-outage result. Of the remaining 28 double outages submitted, 15 stopped at islanding, four at power-flow nonconvergence and two remained unresolved. Seven yielded modal diagnoses. One had a verified growing mode and six had no computed mode above the growth threshold.
 
-\subsection{118-Bus Base-Case Verification}
+\subsection{118-bus base-case verification}
 A separate time-step refinement used the unprojected Floquet operator for the base case. From 600 to 1200 steps per period, the scaled state closure error fell from $1.54\times10^{-5}$ to $3.86\times10^{-6}$, and the dominant real exponent shifted from $+32.066$ to $+32.072~\mathrm{s}^{-1}$. With the consistent DAE tangent used in production, dense eigenanalysis of the projected operator at 600 steps gave $+32.079~\mathrm{s}^{-1}$. Nonlinear EMT perturbations of that trajectory yielded exponents within $0.01~\mathrm{s}^{-1}$ of the Floquet prediction at both tested amplitudes.
 
-\subsection{Contingency Outcomes and Coverage}
+\subsection{Contingency outcomes and coverage}
 Figure~\ref{fig:ieee118-screening} locates the branch outages that stopped at connectivity or power flow and the generator outage that stopped at EMT initialization.
 
 \begin{figure}[t]
@@ -179,7 +180,7 @@ The production pass completed the remaining 212 single outages and recovered a g
 For case 202, the model assigns the slack designation to bus 65. The designation persists after the outage of generator \texttt{G-65\_1}, the only active injection device at that bus. The balanced power flow converged and assigned bus 65 approximately 4523~MW of active power absorption and 1290~MVAr of reactive power injection. The assembled EMT equations rejected the resulting current imbalance during initialization. The workflow records this case as unresolved.
 
 \begin{table}[!ht]
-\caption{Conditioned Production Coverage of the 118-Bus Catalogue}
+\caption{Conditioned production coverage of the 118-bus catalogue}
 \label{tab:case-coverage}
 \centering
 \begin{tabular}{lrr}
@@ -200,11 +201,11 @@ Total diagnostic coverage (\%) & 99.6 & 100 \\
 
 Table~\ref{tab:case-coverage} counts cases and reports coverage as a percentage of all cases at each outage level. All 28,441 double outages contain at least one of the 238 failed single outages. The single-outage results used for screening were islanding for 2106 pairs, power-flow nonconvergence for 229, and a growing Floquet mode for 26,106. The production pipeline therefore submits zero double-outage simulations. The policy assigns a resolved diagnosis to 28,679 of 28,680 cases. All N--2 diagnoses in Table~\ref{tab:case-coverage} are inherited. The separate static assessment reproduced islanding for the 2106 pairs classified through inherited islanding and power-flow nonconvergence for the 229 pairs assigned that reason, using the same balanced flow solver. Of the 26,106 pairs assigned a failure from a growing N--1 mode, 21,185 met the relative static criterion. A separate audit directly simulated all 766 pairs that inherited a modal failure, remained connected, had converged power flow and met every bus-voltage limit. This absolute voltage check selected 2.93\% of the 26,106 pairs with inherited modal failures. One-mode EMT/Floquet analysis at 600 time steps per period verified a growing mode in all 766, with real exponents from $+26.52$ to $+33.37~\mathrm{s}^{-1}$, a maximum relative eigenpair residual of $4.90\times10^{-9}$ and a maximum scaled state closure error of $1.78\times10^{-5}$. The audit results are separate from the production tally.
 
-\subsection{Component Vulnerability Results}
+\subsection{Component vulnerability results}
 Table~\ref{tab:component-vulnerability} gives the bounds on the failure fraction at each outage level. For each of the 239 components, the screening policy classifies all 238 double outages that include it as failures. The single outage is a resolved failure for 238 components and remains unresolved for generator \texttt{G-65\_1}. Across both levels, that generator has 238 classified failures in 239 cases, giving an interval of 99.6--100\%. The equal N--2 fractions reflect the screening classifications at this operating point.
 
 \begin{table}[!ht]
-\caption{118-Bus Failure Fractions Under Conditioned Screening}
+\caption{118-bus failure fractions under conditioned screening}
 \label{tab:component-vulnerability}
 \centering
 \begin{tabular}{lcc}
@@ -218,7 +219,7 @@ Generator \texttt{G-65\_1} (1) & [0, 100] & 100 \\
 \end{table}
 
 \begin{table*}[!t]
-\caption{Top Ten Static Vulnerability Scores Overall and by Component Type, with Outcomes for All 12 Components Tied at 100\% (239 of 239 Cases). The scores use the relative voltage criterion and ties are listed in input-code order. Fourteen generators share the score shown in the tenth generator position. The lower panel reports nominal demand outside the reference island in MW. A dash indicates a single outage without islanding. The N--2 columns identify the pair with the greatest separated demand for each component.}
+\caption{Top ten static vulnerability scores overall and by component type, with outcomes for all 12 components tied at 100\% (239 of 239 cases). The scores use the relative voltage criterion and ties are listed in input-code order. Fourteen generators share the score shown in the tenth generator position. The lower panel reports nominal demand outside the reference island in MW. A dash indicates a single outage without islanding. The N--2 columns identify the pair with the greatest separated demand for each component.}
 \label{tab:static-ranking}
 \centering
 \begin{tabular*}{.98\textwidth}{@{\extracolsep{\fill}}llll@{}}
@@ -272,7 +273,7 @@ Component & N--1 outcome & N--1 MW & N--2 partner & N--2 case ID & N--2 MW \\
 \label{fig:frequency-impact}
 \end{figure*}
 
-\subsection{Direct Static Component Ranking}
+\subsection{Direct static component ranking}
 The static assessment directly assessed all 28,680 cases. Relative to the base case, 207 single and 21,185 double outages were connected, had converged power flow, and introduced no violations in additional buses. Among the double outages, 2180 formed islands, 282 produced power-flow nonconvergence and 4794 introduced a voltage-limit violation after the flow converged. These counts report the first failed static check for each case. The number of N--2 cases failing a static check was 7256 of 28,441 (25.5\%) under the relative criterion. Counting also increases above $10^{-6}$~p.u. in the violation at bus 38 raised it to 16,699 (58.7\%). Counting any voltage violation raised it to 27,675 (97.3\%). Across these three criteria, 12, 13 and 45 components, respectively, reached the maximum overall index. Case 202 also met the relative static criterion. Its EMT initialization failure shows that these checks allow a power-flow solution even when no active device at the reference bus can supply the assigned injection.
 
 The static index counts the fraction of a component's 239 outage configurations with an observed problem. Table~\ref{tab:static-ranking} shows the highest scores by type and the twelve components tied at the maximum. Losing line \texttt{L-110\_111\_1} splits the network into two islands. The island without the reference bus contains no active load with positive nominal demand, so Table~\ref{tab:static-ranking} reports islanding and 0~MW in the two N--1 columns. The single outage of generator \texttt{G-10\_1} introduces a voltage violation, while the single outage of line \texttt{L-110\_112\_1} separates 25~MW of nominal demand from the reference island. The latter rises to 46.23~MW when line \texttt{L-12\_117\_1} is also out (case 4305). The pairs listed at 25~MW match the separation already observed when \texttt{L-110\_112\_1} is lost alone. Among the remaining generators, \texttt{G-85\_1} and \texttt{G-80\_1} have the highest indices, at 99.6\% and 98.7\%, respectively.
@@ -281,11 +282,11 @@ Under the relative criterion, both single outages passed the static checks for 2
 
 Figure~\ref{fig:frequency-impact} shows why a list of the highest indices alone can miss consequential pairs. Lines \texttt{L-77\_78\_1} and \texttt{L-79\_80\_1} each have an index of 14.2\%, yet their joint outage produces the largest demand separation. Both single outages passed the static checks. The orange segment shows another pattern, where the second outage increases separation already observed in a single outage.
 
-\subsection{Operating-Point Limitations}
+\subsection{Operating-point limitations}
 The supplied base-case dispatch limits the interpretation of both the static rankings and the modal results. The active power setpoints away from the reference bus total approximately 9174 MW, against a nominal demand of 3727 MW. The converged balanced flow accounts for the excess through about 913 MW of branch losses and 4533 MW of absorption at the reference generator. Its reactive injection is approximately 1682 MVAr, above the 366 MVAr upper limit recorded in the input, and the voltage at bus 38 already violates its limit. The rankings describe the supplied snapshot, whose base-case solution violates the reference generator's reactive power limit and the voltage limit at bus 38. The base case already has a verified growing mode. Estimating the incremental modal effect of an outage would require matching its post-outage modes to those of the base case.
 
 \FloatBarrier
-\subsection{End-to-End Workflow Timing}
+\subsection{End-to-end workflow timing}
 We ran the complete 118-bus workflow once per configuration, starting
 from a fresh catalogue and empty EMT cache. Jobs started together on
 disjoint allocations. Each node used 16 PyCOMPSs worker slots, allowing
@@ -299,7 +300,7 @@ All 28,680 diagnoses agreed across configurations. The 9-bus workflow
 completed in 327~s on one node and submitted 28 eligible N--2 cases.
 
 \begin{table}[!ht]
-\caption{Complete IEEE 118-Bus Workflow, One Run per Configuration. Parentheses Give Job Time Rounded to the Nearest Minute}
+\caption{Complete IEEE 118-bus workflow, one run per configuration. Parentheses give job time rounded to the nearest minute}
 \label{tab:complete-run-timing}
 \centering
 \setlength{\tabcolsep}{3pt}
@@ -326,18 +327,17 @@ N--1 task (242.3~s), risk report (6.0~s) and serial static assessment
 
 In a seven-case modal pilot, median operator construction and Arnoldi times were 121 and 9~s. In a profile of case 1 with 600 time steps, Jacobian evaluation took 117.4 of the 121.3~s spent constructing the operator, and sparse factorizations took 3.8~s.
 
-\section{Discussion and Limitations}
+\section{Discussion and limitations}
 The direct static assessment shows that the two single outages give an incomplete picture of the double outage. We find pairs that develop a problem after both singles passed, and pairs that pass even though one single introduced a voltage violation. The rankings help identify which components to review first. The fraction measures how often problems appear in the catalogue when a component is out, and the scenario results show their consequences, such as nominal demand separated by islanding. Prioritizing maintenance would also require outage likelihoods and the expected effect of maintenance on them. Multiple line outages can concentrate in certain network patterns~\cite{zhou2024}.
 
-The modal audit answers a narrower question. We verified growth in the double outages that met the voltage limits and inherited a modal failure. The base case itself has a growing mode, and identifying which outages change a particular mode would require tracking that mode across configurations. For runtime, at 16 nodes the static checks in series take more time than distributed task processing. Parallelizing those checks is a next step for this workload. We ran each node count once, so the timings give a comparison for this series.
+The modal audit verified growth in double outages that met the voltage limits and inherited a modal failure. The base case itself has a growing mode, and identifying which outages change a particular mode would require tracking that mode across configurations. We ran each node count once, so the benchmark gives a comparison for this series.
 
-A time-domain follow-up for case 202 could initialize the supplied model
-with the reference-bus generator connected and disconnect it during EMT
-simulation. Comparing the resulting trajectory with a matched run that
-keeps the generator connected would help distinguish the response to the
-trip from growth already present at the base operating point. Floquet
-analysis could then be repeated if the post-trip response settles to a
-verifiably periodic operating point.
+\subsection{Future work}
+An independent case with a feasible, modally stable operating point would allow us to test the screening rule across pairs with different single-outage outcomes, including pairs outside the voltage limits. For the supplied IEEE 118-bus model, a separate follow-up to case 202 could compare an EMT trajectory with a generator trip against a matched trajectory that keeps the generator connected. Floquet analysis could follow if the post-trip response settles to a periodic operating point.
+
+For maintenance planning, we would combine the measured consequences with component outage rates and estimates of how each maintenance action changes those rates. This would test whether the most vulnerable components in the catalogue are also the ones where maintenance can reduce risk the most.
+
+At 16 nodes, the serial static assessment takes more time than distributed task processing. The next performance experiment would distribute the static checks and compare end-to-end time and node-hours on the same catalogue, checking agreement with the serial diagnoses.
 
 \section{Conclusion}
 \label{conclusion}
