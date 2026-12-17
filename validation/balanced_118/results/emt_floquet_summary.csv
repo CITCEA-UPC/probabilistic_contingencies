@@ -1,0 +1,8 @@
+case,machine_data,q_limits,eig_method,steps_per_period,status,max_real_1_per_s,n_unstable,closure,seconds
+nrel_raw,system,False,arpack,600,unstable,32.08,,1.54e-05,628
+nrel_ree_dispatch,system,False,dense,300,unstable,3.957,2,5.06e-05,346
+nrel_ree_dispatch,mbase,True,dense,300,stable,3.197e-12,0,3.15e-05,302
+nrel_ree_dispatch,system_xd,False,dense,300,not_periodic,2.591,6,2.96e-02,364
+nrel_ree_dispatch,system_xd,True,dense,300,not_periodic,0.952,4,2.93e-02,339
+ieee118_v2,mbase,True,dense,300,stable,1.292e-11,0,6.56e-05,405
+ieee118_v2,system,False,dense,300,stable,1.302e-11,0,6.38e-05,412
