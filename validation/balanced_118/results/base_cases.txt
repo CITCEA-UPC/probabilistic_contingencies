@@ -1,0 +1,45 @@
+[nrel_raw (Q limits off)] converged=True
+  load=3727.1 MW  generation=4640.5 MW  losses=913.4 MW
+  slack bus 65: P=-4533.1 MW  Q=1682.1 MVAr (Qmax 366.0)
+  Vm range=[0.8355, 1.0404]  max branch flow=2013.9 MVA
+  generators outside Q limits: 27  generators with |P| > MBASE: 1
+  Q violations: {'8_1': 304.8722520770865, '15_1': 237.2913934205165, '19_1': -47.436869711069484, '24_1': 40.44991220455337, '25_1': -82.91411031953281, '26_1': 106.99070915215397, '31_1': 38.748456073955445, '32_1': 86.67820376216315, '34_1': 478.6797571114371, '36_1': 90.25958679154996, '40_1': 72.17633053737285, '42_1': 25.24185941722557, '59_1': 179.760612088563, '65_1': 1682.0752455524505, '69_1': 444.6054002810199, '72_1': 30.35584731527001, '74_1': 89.80006005386772, '77_1': 127.23739903978014, '80_1': 871.1135578965735, '82_1': 240.24648597047195, '85_1': 174.78974815920876, '90_1': 20.53827885600772, '91_1': -15.10708269753309, '99_1': 102.6121099832328, '100_1': 371.00000710739505, '107_1': 18.31950494933407, '116_1': 206.03950972073278}
+[nrel_raw (Q limits on)] converged=False
+  load=3727.1 MW  generation=5009.9 MW  losses=1281.7 MW
+  slack bus 65: P=-4163.7 MW  Q=2718.1 MVAr (Qmax 366.0)
+  Vm range=[0.5370, 1.0400]  max branch flow=2199.7 MVA
+  generators outside Q limits: 1  generators with |P| > MBASE: 1
+  Q violations: {'65_1': 2718.1142787304443}
+[nrel_rebalanced (Q limits off)] converged=True
+  load=3727.1 MW  generation=3777.4 MW  losses=50.3 MW
+  slack bus 69: P=201.2 MW  Q=19.8 MVAr (Qmax 366.0)
+  Vm range=[0.9770, 1.0438]  max branch flow=196.4 MVA
+  generators outside Q limits: 9  generators with |P| > MBASE: 0
+  Q violations: {'19_1': -110.8490250605212, '24_1': -42.397572450785596, '25_1': -78.82284471367052, '32_1': 93.57955843579197, '74_1': 92.3744143518492, '90_1': 23.459072754427417, '99_1': -13.188883188950864, '107_1': 18.165864776983437, '116_1': -208.12453375774797}
+[nrel_rebalanced (Q limits on)] converged=True
+  load=3727.1 MW  generation=3774.9 MW  losses=47.8 MW
+  slack bus 69: P=198.7 MW  Q=-14.6 MVAr (Qmax 366.0)
+  Vm range=[0.9927, 1.0438]  max branch flow=162.6 MVA
+  generators outside Q limits: 0  generators with |P| > MBASE: 0
+[nrel_ree_dispatch (Q limits off)] converged=True
+  load=3727.1 MW  generation=3828.4 MW  losses=101.4 MW
+  slack bus 65: P=578.4 MW  Q=30.7 MVAr (Qmax 366.0)
+  Vm range=[0.9750, 1.0444]  max branch flow=304.8 MVA
+  generators outside Q limits: 8  generators with |P| > MBASE: 0
+  Q violations: {'19_1': -110.25890975888393, '24_1': -31.821797771040107, '25_1': -64.57670907281637, '32_1': 77.75675992261881, '74_1': 98.21752108235692, '90_1': 20.438014162691395, '113_1': -58.89236055720766, '116_1': -204.33789752251087}
+[nrel_ree_dispatch (Q limits on)] converged=True
+  load=3727.1 MW  generation=3825.3 MW  losses=98.3 MW
+  slack bus 65: P=575.3 MW  Q=-68.2 MVAr (Qmax 366.0)
+  Vm range=[0.9842, 1.0444]  max branch flow=302.9 MVA
+  generators outside Q limits: 0  generators with |P| > MBASE: 0
+[ieee118_v2 (Q limits off)] converged=True
+  load=4242.0 MW  generation=4402.6 MW  losses=160.6 MW
+  slack bus 69: P=541.6 MW  Q=-90.8 MVAr (Qmax 300.0)
+  Vm range=[0.9430, 1.0500]  max branch flow=449.7 MVA
+  generators outside Q limits: 7  generators with |P| > MBASE: 0
+  Q violations: {'19_1': -14.254956468612086, '32_1': -15.943724247183312, '34_1': -17.75825208302541, '77_1': 83.96657585654647, '92_1': 37.619305922491506, '103_1': 75.42236358206912, '105_1': -18.334525252389824}
+[ieee118_v2 (Q limits on)] converged=True
+  load=4242.0 MW  generation=4399.9 MW  losses=157.9 MW
+  slack bus 69: P=538.9 MW  Q=-108.2 MVAr (Qmax 300.0)
+  Vm range=[0.9456, 1.0500]  max branch flow=449.7 MVA
+  generators outside Q limits: 0  generators with |P| > MBASE: 0
