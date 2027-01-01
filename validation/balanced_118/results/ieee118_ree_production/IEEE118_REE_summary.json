@@ -1,0 +1,75 @@
+{
+  "database": "/gpfs/projects/bsc15/bsc453248/probabilistic_contingencies/validation/balanced118_lt96PqYP/full_ovDQGpJt/n01/report/IEEE118_REE.db",
+  "n2_counting": "unique",
+  "source_rows": 28680,
+  "row_statuses": {
+    "ok": 21152,
+    "islanding": 2189,
+    "not_periodic": 4591,
+    "pf_not_converged": 253,
+    "voltage_limits_exceeded": 266,
+    "reference_without_generator": 229
+  },
+  "row_diagnoses": {
+    "stable": 21151,
+    "failure": 2709,
+    "unknown": 4820
+  },
+  "assessed_cases": 28680,
+  "diagnoses": {
+    "stable": 21151,
+    "failure": 2709,
+    "unknown": 4820
+  },
+  "unknown_reasons": {
+    "not_periodic": 4591,
+    "reference_without_generator": 229
+  },
+  "coverage": 0.8319386331938633,
+  "coverage_by_level": {
+    "N-1": {
+      "total": 239,
+      "direct_failures": 11,
+      "inherited_failures": 0,
+      "stable": 207,
+      "unresolved": 21,
+      "missing": 0,
+      "coverage": 0.9121338912133892,
+      "failure_reasons": {
+        "islanding": 9,
+        "pf_not_converged": 1,
+        "voltage_limits_exceeded": 1
+      },
+      "unresolved_reasons": {
+        "not_periodic": 20,
+        "reference_without_generator": 1
+      }
+    },
+    "N-2": {
+      "total": 28441,
+      "direct_failures": 2698,
+      "inherited_failures": 0,
+      "stable": 20944,
+      "unresolved": 4799,
+      "missing": 0,
+      "coverage": 0.8312647234626068,
+      "failure_reasons": {
+        "islanding": 2180,
+        "pf_not_converged": 252,
+        "voltage_limits_exceeded": 265,
+        "modal_instability": 1
+      },
+      "unresolved_reasons": {
+        "not_periodic": 4571,
+        "reference_without_generator": 228
+      }
+    }
+  },
+  "missing_cases": 0,
+  "index": "failure_fraction_with_component_out",
+  "stable_max_real_part": 1e-06,
+  "elements_with_names_or_codes": 239,
+  "scope": "Components observed in the database; missing combinations are unresolved.",
+  "duplicate_policy": "N−1 cases are grouped; N−2 cases follow n2_counting. Conflicting conclusive diagnoses are unresolved. A consistent conclusive diagnosis takes precedence over unevaluated duplicates.",
+  "interpretation": "Failure fraction among cases involving the component outage. Unresolved cases contribute zero to the lower bound and one to the upper bound."
+}

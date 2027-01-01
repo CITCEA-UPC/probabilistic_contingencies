@@ -1,0 +1,101 @@
+{
+  "timing": "Sum of Slurm job elapsed times, with queue gaps excluded and overlapping jobs counted separately",
+  "timing_comparable": false,
+  "runs": [
+    {
+      "nodes": 1,
+      "max_concurrent_lots": 5,
+      "census_s": 14484,
+      "n2_modal_s": 925129,
+      "report_s": 45,
+      "total_job_s": 1614204,
+      "repair_s": 57,
+      "interrupted_lot_s": 320015,
+      "resumed_lot_s": 354474,
+      "recovery_s": 674546,
+      "node_hours": 448.39,
+      "n2_modal": {
+        "not_run": 2925,
+        "no_growing_mode_in_reported_spectrum": 20944,
+        "not_periodic": 4571,
+        "growing_mode": 1
+      }
+    },
+    {
+      "nodes": 2,
+      "max_concurrent_lots": 2,
+      "census_s": 8169,
+      "n2_modal_s": 600722,
+      "report_s": 44,
+      "total_job_s": 692759,
+      "repair_s": 69,
+      "interrupted_lot_s": 61535,
+      "resumed_lot_s": 22220,
+      "recovery_s": 83824,
+      "node_hours": 384.8538888888889,
+      "n2_modal": {
+        "not_run": 2925,
+        "no_growing_mode_in_reported_spectrum": 20944,
+        "not_periodic": 4571,
+        "growing_mode": 1
+      }
+    },
+    {
+      "nodes": 4,
+      "max_concurrent_lots": 1,
+      "census_s": 5828,
+      "n2_modal_s": 361571,
+      "report_s": 49,
+      "total_job_s": 391960,
+      "repair_s": 50,
+      "interrupted_lot_s": 14149,
+      "resumed_lot_s": 10313,
+      "recovery_s": 24512,
+      "node_hours": 435.47027777777777,
+      "n2_modal": {
+        "not_run": 2925,
+        "no_growing_mode_in_reported_spectrum": 20944,
+        "not_periodic": 4571,
+        "growing_mode": 1
+      }
+    },
+    {
+      "nodes": 8,
+      "max_concurrent_lots": 1,
+      "census_s": 4720,
+      "n2_modal_s": 269819,
+      "report_s": 48,
+      "total_job_s": 293640,
+      "repair_s": 6200,
+      "interrupted_lot_s": 3049,
+      "resumed_lot_s": 9804,
+      "recovery_s": 19053,
+      "node_hours": 652.44,
+      "n2_modal": {
+        "not_run": 2925,
+        "no_growing_mode_in_reported_spectrum": 20944,
+        "not_periodic": 4571,
+        "growing_mode": 1
+      }
+    },
+    {
+      "nodes": 16,
+      "max_concurrent_lots": 3,
+      "census_s": 4192,
+      "n2_modal_s": 168940,
+      "report_s": 57,
+      "total_job_s": 188528,
+      "repair_s": 4631,
+      "interrupted_lot_s": 6664,
+      "resumed_lot_s": 4044,
+      "recovery_s": 15339,
+      "node_hours": 682.3536111111111,
+      "n2_modal": {
+        "not_run": 2925,
+        "no_growing_mode_in_reported_spectrum": 20944,
+        "not_periodic": 4571,
+        "growing_mode": 1
+      }
+    }
+  ]
+}
