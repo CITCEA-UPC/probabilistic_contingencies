@@ -6,12 +6,9 @@
 \definecolor{muted}{HTML}{43566A}
 \colorlet{accent}{citcea_blue}
 \definecolor{pale}{HTML}{E8F0FA}
-\definecolor{light}{HTML}{EEF2F6}
-\definecolor{islandblue}{HTML}{006EAA}
 \definecolor{flowred}{HTML}{A63412}
-\definecolor{emtpurple}{HTML}{5A317C}
 \setlength{\tabcolsep}{4pt}
-\renewcommand{\arraystretch}{1.2}
+\renewcommand{\arraystretch}{1.16}
 \newcommand{\key}[1]{%
   \begin{beamercolorbox}[rounded=true,sep=.65em]{block body}
     \textbf{#1}
@@ -22,489 +19,288 @@
     \begin{column}{.48\textwidth}#2\end{column}
   \end{columns}}
 \newcommand{\code}[1]{\texttt{\detokenize{#1}}}
-\newenvironment{points}{\begin{itemize}\setlength{\itemsep}{3pt}}{\end{itemize}}
 \newcommand{\persec}{\,\mathrm{s}^{-1}}
+\newenvironment{points}{\begin{itemize}\setlength{\itemsep}{3pt}}{\end{itemize}}
 
-\title[Contingències N--1 i N--2]{Anàlisi de contingències N--1 i N--2}
-\subtitle{Cens estàtic, auditoria modal i execució paral·lela al sistema IEEE 118}
+\title[Contingències IEEE 118]{Quins elements són més crítics a l'IEEE 118?}
+\subtitle{Contingències N--1 i N--2, vulnerabilitat per element i execució paral·lela}
 \author[CITCEA-UPC]{Alexandre Gràcia-Calvo}
 \institute{\textbf{CITCEA-UPC} \\ Universitat Politècnica de Catalunya \\ Barcelona Supercomputing Center}
-\date{11 de desembre de 2026}
+\date{Gener de 2027}
+
+\newcommand{\resultat}[2]{%
+\begin{center}\includegraphics[height=#1,width=\linewidth,keepaspectratio]{../figures/#2.pdf}\end{center}}
+\newcommand{\miler}{\mkern2mu}
 
 \begin{document}
+
 \begin{frame}[plain]
   \hspace*{-1.0cm}\parbox[t]{\textwidth}{\titlepage}
 \end{frame}
 
+\section{Pregunta i cas d'estudi}
 
-\section{Pregunta i cas d’estudi}
-
-\begin{frame}{Quins elements són més crítics?}
-\two{\textbf{N--1 \quad Cadascun pel seu compte}
+\begin{frame}{Què passa quan un element cau?}
+\two{\textbf{Amb quina freqüència trobem problemes?}
 \begin{points}
-\item Si cau aquest element, la xarxa continua connectada?
-\item Quanta demanda queda en una altra illa? Què passa amb el flux, la tensió i l'estabilitat?
-\end{points}}{\textbf{N--2 \quad Amb un company de tall}
+\item Estudiem la fallada de l'element sol i amb cada possible company de fallada.
+\item El rànquing indica quina fracció del catàleg presenta una fallada verificada.
+\end{points}}{\textbf{Quina conseqüència pot tenir?}
 \begin{points}
-\item Amb quins companys el cas encara passa les comprovacions?
-\item Quines parelles donen més problemes i quin impacte tenen?
+\item Identifiquem la parella i el mecanisme que expliquen el resultat.
+\item En cas d'illes, mesurem els MW de demanda nominal fora de l'illa de referència.
 \end{points}}
-\key{Volem distingir un element crític per si sol d'un que és crític en combinacions concretes.}
+\key{Per prioritzar manteniment també calen les probabilitats d'avaria i l'efecte de les intervencions.}
 \end{frame}
 
-\begin{frame}{Per què treballem amb dues xarxes?}
+\begin{frame}{Per què hem canviat el punt d'operació?}
+\begin{points}
+\item El RAW anterior tenia prop de \textbf{9.687 MW} de generació programada davant de \textbf{3.727 MW} de demanda. Amb límits de reactiva, el cas base no convergia.
+\item Hem adoptat els valors de potència activa del cas d'hivern REE. Les màquines sense correspondència continuen connectades amb consigna activa de 0 MW.
+\item Conservem la topologia, les càrregues, la freqüència de \textbf{50 Hz} i el bus de referència \textbf{65}.
+\end{points}
+\key{En el cas base REE, el flux amb límits de reactiva convergeix i Floquet no detecta creixement a 300 ni a 600 passos per període.}
+\end{frame}
+
+\begin{frame}{Què modela cada contingència?}
 \begin{center}
-\begin{tabular}{lrrrl}
+\begin{tabular}{@{}lrrr@{}}
 \toprule
-Xarxa & N--1 & N--2 & Total & Ús\\
+Catàleg & N--1 & N--2 & Total \\
 \midrule
-IEEE 9 & 12 & 66 & 78 & Desenvolupament i proves de principi a fi\\
-IEEE 118 & 239 & 28\,441 & 28\,680 & Cas del paper i benchmark multinode\\
+IEEE 118 REE & 239 & 28.441 & 28.680 \\
 \bottomrule
 \end{tabular}
 \end{center}
 \begin{points}
-\item Al 118 fem servir el fitxer original \code{IEEE118busNREL.raw}, de 50 Hz.
-\item Cada cas desconnecta només els elements del tall. Es mantenen consignes, impedàncies, taps i bus de referència.
-\item Així, tots els casos comparen desconnexions sobre el mateix punt de partida.
+\item Els 239 elements són 175 línies, 11 transformadors i 53 generadors.
+\item Cada parella representa un estat amb dos elements fora de servei. \(A+B\) i \(B+A\) comparteixen una entrada.
+\item Estudiem el punt d'operació posterior a la desconnexió. El transitori de maniobra i la seqüència temporal de fallades queden fora d'aquest experiment.
 \end{points}
 \end{frame}
 
-\begin{frame}{Quan comptem una parella N--2?}
-\two{\textbf{Una parella, una configuració}
-\begin{points}
-\item Retirem A i B de la xarxa original i analitzem la configuració resultant.
-\item L'ordre dels noms A i B identifica la mateixa parella.
-\item Una seqüència ordenada requeriria l'estat entre talls i el temps transcorregut.
-\end{points}}{\textbf{Recompte del 118}
-\[
-239 + \binom{239}{2}
-= 239 + 28\,441 = 28\,680.
-\]
-175 línies, 11 transformadors i 53 generadors. El cas base s'avalua a part.}
-\key{El recompte inclou totes les configuracions enumerades abans del cribratge.}
+\begin{frame}{El 118 REE i l'illa de 110 MW}
+\resultat{.61\paperheight}{ieee118_ree_topology}
+\centering\small L'obertura de \code{L-77_78} i \code{L-79_80} deixa els busos 78 i 79 fora de l'illa de referència.
 \end{frame}
 
-\section{Mètode i verificació}
+\section{Mètode i resultats}
 
-\begin{frame}{Per què comprovem primer la topologia?}
+\begin{frame}{En quin punt deixem de calcular un N--2?}
 \begin{center}
 \begin{tikzpicture}[node distance=3.5mm,
   stage/.style={draw=accent,fill=pale,rounded corners=3pt,align=center,
-    text width=23mm,minimum height=14mm,font=\bfseries},
-  stop/.style={text width=23mm,align=center,font=\small\color{muted}}]
-\node[stage] (top) {1. Topologia};
-\node[stage,right=of top] (pf) {2. Flux equilibrat};
-\node[stage,right=of pf] (emt) {3. Estat inicial EMT};
-\node[stage,right=of emt] (modal) {4. Modes de Floquet};
-\foreach \a/\b in {top/pf,pf/emt,emt/modal}
-  \draw[-{Stealth},thick,accent] (\a) -- (\b);
-\node[stop,below=of top] {Més d'una illa};
-\node[stop,below=of pf] {Flux sense convergència};
-\node[stop,below=of emt] {Estat EMT no resolt};
-\node[stop,below=of modal] {Mode creixent, estable segons el criteri o no resolt};
+    text width=23mm,minimum height=11mm,font=\small\bfseries},
+  result/.style={text width=23mm,align=center,font=\footnotesize\color{muted}}]
+\node[stage] (a) {Connectivitat};
+\node[stage,right=of a] (b) {Flux de potència};
+\node[stage,right=of b] (c) {Referència i tensió};
+\node[stage,right=of c] (d) {EMT i Floquet};
+\foreach \x/\y in {a/b,b/c,c/d}
+  \draw[-{Stealth},thick,accent] (\x) -- (\y);
+\node[result,below=of a] {Diverses illes\\Fallada};
+\node[result,below=of b] {Flux no convergent\\Fallada};
+\node[result,below=of c] {Tensió fora de límit o manca de generació de referència};
+\node[result,below=of d] {Creixement, passa o queda no resolt};
 \end{tikzpicture}
 \end{center}
-\key{Si una etapa ja dona un diagnòstic o impedeix continuar, el càlcul s'atura abans de les etapes següents.}
-\end{frame}
-
-\begin{frame}{Què mesurem a cada nivell?}
-\two{\textbf{Topologia i flux}
 \begin{points}
-\item Illes i demanda nominal fora de l'illa de referència.
-\item Convergència del flux i violacions de tensió noves respecte del cas base.
-\item Càrrega de la branca quan el fitxer dona un límit tèrmic.
-\end{points}}{\textbf{Estabilitat}
-\begin{points}
-\item Un exponent de Floquet verificat superior a \(10^{-6}\persec\) indica creixement.
-\item Una inicialització rebutjada o un mode no verificable deixa el cas obert.
-\end{points}}
-\key{La passada estàtica dona el diagnòstic de topologia, flux i tensió. La part modal s'avalua per separat.}
-\end{frame}
-
-\begin{frame}{Tres avaluacions sobre el mateix catàleg}
-\begin{tabular}{@{}p{.25\linewidth}p{.69\linewidth}@{}}
-\toprule
-Avaluació & Què calcula\\
-\midrule
-\textbf{Passada condicionada} & Resol els N--1 i decideix quins N--2 mereixen una tasca EMT/Floquet. Conserva el motiu de cada classificació heretada.\\
-\textbf{Cens estàtic directe} & Avalua totes les configuracions amb topologia, flux i tensió. Permet ordenar components i trobar interaccions.\\
-\textbf{Auditoria modal directa} & Reavalua amb EMT/Floquet els 766 N--2 dins dels límits de tensió que havien heretat una fallada modal.\\
-\bottomrule
-\end{tabular}
-\key{Cada avaluació té un denominador i unes comprovacions propis.}
-\end{frame}
-
-\begin{frame}{Com es decideix si s'executa un N--2?}
-\two{\centering
-\resizebox{\linewidth}{!}{%
-\begin{tikzpicture}[
-  box/.style={draw=accent,fill=pale,rounded corners=3pt,align=center,
-    minimum width=27mm,minimum height=9mm,font=\small},
-  stop/.style={box,draw=flowred,fill=flowred!8},
-  arrow/.style={-{Stealth},thick,muted}]
-\node[font=\bfseries] at (0,1.35) {N--1 en paral·lel};
-\node[stop] (a) at (-3,.55) {Tall d'A\\Forma illes};
-\node[box] (b) at (0,.55) {Tall de B\\Passa};
-\node[box] (c) at (3,.55) {Tall de C\\Passa};
-\node[box,fill=light,minimum width=87mm] (master) at (0,-.8) {El mestre desa els N--1 i selecciona els N--2};
-\node[stop,minimum width=39mm] (left) at (-2.23,-2.16) {A+B i A+C\\Fallada heretada};
-\node[box,minimum width=39mm] (right) at (2.23,-2.16) {B+C\\Avaluació directa};
-\foreach \task in {a,b,c}
-  \draw[arrow] (\task.south) -- (\task.south |- master.north);
-\draw[arrow] (left.north |- master.south) -- (left.north);
-\draw[arrow] (right.north |- master.south) -- (right.north);
-\end{tikzpicture}}
-\par\small A, B i C identifiquen components diferents.
-}{\begin{points}
-\item Els N--1 són tasques independents. El mestre en desa els resultats abans de cribrar les parelles.
-\item Si un N--1 falla, el N--2 hereta el motiu. La prioritat és illes, flux no convergit i mode creixent.
-\item Si tots dos passen, s'envia el doble tall. Si un queda no resolt i no hi ha una fallada confirmada, la parella queda oberta.
-\end{points}}
-\end{frame}
-
-\begin{frame}{Com mesurem si una pertorbació creix?}
-\two{\textbf{Del flux a una trajectòria EMT}
-\begin{points}
-\item El flux equilibrat inicialitza les equacions diferencials i algebraiques.
-\item A 50 Hz, capturem un període de 20 ms i mesurem l'error de tancament.
-\item Projectem les pertorbacions a la tangent compatible amb les restriccions del model.
-\end{points}}{\textbf{De la trajectòria al mode}
-\begin{points}
-\item L'operador de Floquet propaga una pertorbació un període.
-\item Arnoldi estima un multiplicador \(\mu\) amb aplicacions de l'operador.
-\item \(\Re(\lambda)=\log|\mu|/T\) mesura el creixement per segon.
-\end{points}}
-\key{El cribratge dominant busca un mode creixent verificat sense construir tota la matriu densa.}
-\end{frame}
-
-\begin{frame}{Què demanem al càlcul modal?}
-\two{\textbf{Recorregut estàndard}
-\begin{points}
-\item Inicialitzem el model amb la solució de flux i comprovem la salut numèrica de la trajectòria.
-\item Demanem 12 modes. Classifiquem el cas segons els modes verificats i el llindar de creixement.
-\end{points}}{\textbf{Recorregut dominant del 118}
-\begin{points}
-\item 600 passos per període. Arnoldi cerca un multiplicador de mòdul màxim.
-\item Error de tancament escalat \(\le10^{-4}\), residu relatiu \(\le10^{-8}\).
-\item Confirmem creixement si \(\Re(\lambda)>10^{-6}\persec\). La resta de resultats d'aquest recorregut queden oberts.
-\end{points}}
-\end{frame}
-
-\begin{frame}{Per què ens refiem del mode calculat?}
-\begin{center}
-\begin{tabular}{lp{.66\linewidth}}
-\toprule
-Comprovació & Què vam observar\\
-\midrule
-Refinament temporal & Al cas 89, passar de 600 a 1\,200 passos canvia l'exponent, d'uns \(+91{,}30\persec\), en \(1{,}24\times10^{-4}\persec\).\\
-Arnoldi i càlcul dens & Sobre el mateix operador del cas 89, els exponents difereixen en \(1{,}48\times10^{-11}\persec\).\\
-Pertorbacions EMT & En el mateix cas, el multiplicador temporal observat concorda amb Floquet amb un error relatiu màxim d'\(1{,}5\times10^{-5}\).\\
-\bottomrule
-\end{tabular}
-\end{center}
-\key{Les tres comprovacions validen el càlcul en trajectòries seleccionades del model.}
-\end{frame}
-
-\section{Resultats i criticitat}
-
-\begin{frame}{Què hem observat en els 239 N--1?}
-\two{\textbf{Cens estàtic directe}
-\begin{tabular}{lr}
-\toprule
-Resultat & Casos\\
-\midrule
-Illes & 9\\
-Flux no convergit & 1\\
-Amb violacions de tensió & 225\\
-Dins dels límits estàtics & 4\\
-\bottomrule
-\end{tabular}}{\textbf{Estabilitat observada}
-\begin{points}
-\item 228 talls amb mode creixent verificat.
-\item Un tall amb inicialització EMT no resolta, el generador \code{65_1}.
-\item Els quatre talls dins dels límits estàtics comprovats també mostren un mode creixent.
-\end{points}}
-\key{En 22 N--1 apareixen violacions de tensió en busos que passaven el control al cas base.}
-\end{frame}
-
-\begin{frame}{On són els talls que s'aturen abans dels modes?}
-\begin{minipage}[c]{.56\linewidth}
-\centering
-\includegraphics[width=\linewidth,height=.53\paperheight,keepaspectratio,trim=0 43bp 0 0,clip]{../figures/ieee118_screening.pdf}
-\end{minipage}\hfill
-\begin{minipage}[c]{.39\linewidth}
-\begin{points}
-\item \textcolor{islandblue}{\textbf{Blau continu}} \quad 9 talls que divideixen la xarxa.
-\item \textcolor{flowred}{\textbf{Vermell discontinu}} \quad línia 65--68, amb flux no convergit.
-\item \textcolor{emtpurple}{\textbf{Rombe}} \quad generador \code{65_1}, amb inicialització EMT no resolta.
+\item Les \textbf{28.441 parelles} tenen cribratge propi. \textbf{25.516} entren a l'etapa modal.
+\item El resultat d'$A$ o de $B$ sol no determina el resultat d'$A+B$.
 \end{points}
-\small Esquema topològic dels 118 busos i les 186 branques del model.
-\end{minipage}
 \end{frame}
 
-\begin{frame}{Què hem trobat als 28\,441 N--2?}
-\two{\textbf{Primer resultat estàtic}
+\begin{frame}{Per què fem el cribratge de cada parella?}
+\two{\textbf{Un N--2 pot introduir un problema}
+\begin{points}
+\item Entre 21.321 parelles amb dos N--1 favorables, 74 formen illes, una falla al flux i cinc incompleixen els límits de tensió.
+\item Hi ha un cas addicional que supera el llindar modal a 600 passos.
+\end{points}}{\textbf{Un N--2 també pot superar els controls}
+\begin{points}
+\item En perdre \code{L-55_56}, la xarxa continua connectada però el flux amb límits de reactiva no convergeix.
+\item Amb \code{L-55_56} i \code{G-56} fora de servei, el flux convergeix i la prova modal passa.
+\end{points}}
+\key{El segon tall pot canviar el punt d'operació. L'exemple acredita el canvi de diagnòstic del solver.}
+\end{frame}
+
+\begin{frame}{Què comprova Floquet en cada cas?}
+\begin{enumerate}
+\item Inicialitzem el model EMT a partir del flux convergent.
+\item Simulem un període de \textbf{20 ms}, amb 600 passos trapezoidals en producció.
+\item Comprovem si els estats tornen prou a prop del punt inicial.
+\item Propaguem perturbacions compatibles amb les restriccions de la DAE i calculem l'espectre del mapa d'un període.
+\end{enumerate}
+\key{Si \(\mu\) és un multiplicador, \(\operatorname{Re}\lambda=\log|\mu|/T\). El llindar de creixement de producció és \(10^{-6}\,\mathrm{s}^{-1}\).}
+\end{frame}
+
+\begin{frame}{Quin resultat dona el catàleg complet?}
 \begin{center}
-\begin{tabular}{@{}lr@{}}
+\begin{tabular}{@{}lrr@{}}
 \toprule
-Diagnòstic & Casos\\
+Diagnòstic & N--1 & N--2 \\
 \midrule
-Illes & 2\,180\\
-Flux no convergit & 282\\
-Amb noves infraccions de tensió & 4\,794\\
-Superen el criteri relatiu & 21\,185\\
-\bottomrule
-\end{tabular}
-\end{center}}{\textbf{Dues lectures de la tensió}
-\begin{points}
-\item \textbf{7\,256} parelles donen un problema estàtic amb el criteri relatiu.
-\item Entre les 21\,185 que passen, \textbf{9\,443} empitjoren la infracció preexistent al bus 38.
-\item \textbf{766} parelles compleixen tots els límits de tensió comprovats.
-\end{points}}
-\end{frame}
-
-\begin{frame}{Què ens diu la passada condicionada del 118?}
-\two{\textbf{N--1 \quad 239 casos}
-\begin{points}
-\item 9 amb illes, 1 flux no convergit i 228 amb creixement modal verificat.
-\item 1 cas no resolt a EMT. Cada parella conté almenys un N--1 amb fallada confirmada.
-\end{points}}{\textbf{N--2 \quad 28\,441 casos}
-\begin{points}
-\item 2\,106 parelles hereten illes, 229 flux no convergit i 26\,106 creixement modal.
-\item \textbf{0} dobles talls simulats a la passada de producció.
-\item El 100\% de cobertura N--2 d'aquesta passada és heretada.
-\end{points}}
-\key{El cens i l'auditoria aporten avaluacions directes amb criteris explícits.}
-\end{frame}
-
-\begin{frame}{Auditoria EMT/Floquet dels 766 N--2}
-\two{\textbf{Selecció i execució}
-\begin{points}
-\item Tots els dobles talls connectats, amb flux convergit i dins dels límits de tensió que havien heretat fallada modal.
-\item Un pilot de 24 casos i dos lots de 371, amb bases de dades independents.
-\item Càlcul directe del mode dominant amb el model original de 50 Hz.
-\end{points}}{\textbf{Resultat verificat}
-\begin{points}
-\item \textbf{766 de 766} amb mode creixent i cap de no resolt.
-\item Exponents de \(+26{,}52\) a \(+33{,}37\persec\).
-\item Residu màxim \(4{,}90\times10^{-9}\) i tancament escalat màxim \(1{,}78\times10^{-5}\).
-\end{points}}
-\key{Acord amb l'etiqueta heretada en el subconjunt auditat. El cas base també presenta creixement.}
-\end{frame}
-
-\begin{frame}{Què passa si simulem algunes parelles?}
-\begin{center}
-\begin{tabular}{lp{.63\linewidth}}
-\toprule
-Contrast directe & Resultat\\
+Passa els controls & 207 & 20.944 \\
+Fallada & 11 & 2.698 \\
+No resolt & 21 & 4.799 \\
 \midrule
-Dos circuits 56--59 & Mode creixent de \(+32{,}18\persec\), coherent amb la fallada modal heretada.\\
-Generador 66 i trafo 65--66 & Mode creixent de \(+30{,}97\persec\), coherent amb la fallada heretada.\\
-65--68 amb branca veïna & El flux continua sense convergir en els cinc dobles talls provats.\\
-Cas 28008 & El cribratge hereta una fallada modal i l'avaluació directa s'atura a la inicialització EMT.\\
+Cobertura & 91,2\% & 83,1\% \\
 \bottomrule
 \end{tabular}
 \end{center}
-\key{Les simulacions directes mostren quin diagnòstic s'obté en cada parella seleccionada.}
+\begin{points}
+\item La cobertura és la fracció de casos amb diagnòstic resolt.
+\item El motiu principal dels casos no resolts és el tancament periòdic insuficient.
+\item Si cau \code{G-65}, mantenim la referència al bus 65. Quan queda sense generació activa, el cas es classifica com a no resolt.
+\end{points}
 \end{frame}
 
-\begin{frame}{De cada contingència al rànquing per element}
-\two{\textbf{Índex i cobertura}
+\begin{frame}{Què canvia quan refinem el pas temporal?}
+\small La parella \code{L-23_25} + \code{L-25_27} és l'única que supera el llindar a 600 passos en producció. A la prova de sensibilitat mantenim el mateix backend d'AD estructural.
+\begin{center}
+\begin{tabular}{@{}rll@{}}
+\toprule
+Passos & Exponent dominant (\(\mathrm{s}^{-1}\)) & Respecte al llindar \\
+\midrule
+600   & \(2{,}41\times10^{-6}\) & Per sobre \\
+1.200 & \(6{,}06\times10^{-7}\) & Per sota \\
+2.400 & \(1{,}52\times10^{-7}\) & Per sota \\
+\bottomrule
+\end{tabular}
+\end{center}
+\key{El signe continua sent positiu i l'etiqueta és sensible al pas temporal. Reclassificar el cas manté l'ordre del top 10.}
+\end{frame}
+
+\begin{frame}{Com es calcula l'índex de cada element?}
 \[
-\begin{aligned}
-R^- &= F/M, & R^+ &= (F+U)/M,\\
-C &= (D+H)/M.
-\end{aligned}
+  \text{Interval}=\left[\frac{F}{M},\,\frac{F+U}{M}\right],
+  \qquad
+  \text{cobertura}=1-\frac{U}{M}.
 \]
-\small \(M\) casos amb l'element, \(F\) fallades classificades, \(U\) no resolts, \(D\) resolts directament i \(H\) fallades heretades.}{\textbf{Com es llegeix al 118}
 \begin{points}
-\item N--1 té denominador 1 i N--2, 238 companys. L'índex global combina els 239 casos.
-\item Al cens, les fallades són incidències estàtiques observades directament.
-\item Mostrem la fracció i, quan escau, l'impacte físic i el company de tall.
-\end{points}}
-\key{La fracció descriu el catàleg. Una probabilitat de fallada operativa requeriria dades d'ocurrència.}
-\end{frame}
-
-\begin{frame}{Rànquings N--1 i N--2 amb els resultats del 118}
-\two{\centering\textbf{N--1 · Demanda separada}
-\par\small MW fora de l'illa de referència\par\medskip
-\begin{tikzpicture}[x=.11cm,y=.58cm,font=\scriptsize]
-\foreach \label/\value/\shown/\row in {110--112/25/{25}/2,12--117/21.23/{21,23}/1,85--86/21/{21}/0} {
-  \fill[islandblue] (0,\row) rectangle (\value,\row+.6);
-  \node[anchor=east] at (0,\row+.3) {\label};
-  \node[anchor=west] at (\value,\row+.3) {\shown};
-}
-\end{tikzpicture}}
-{\centering\textbf{N--2 · Parelles problemàtiques}
-\par\small Entre 206 companys que passen en N--1\par\medskip
-\begin{tikzpicture}[x=.054cm,y=.55cm,font=\scriptsize]
-\foreach \label/\islands/\total/\shown/\row in {70--71/2/46/{22,3\%}/3,71--72/2/46/{22,3\%}/2,68--81/1/17/{8,3\%}/1,81--80/1/17/{8,3\%}/0} {
-  \fill[islandblue] (0,\row) rectangle (\islands,\row+.63);
-  \fill[emtpurple] (\islands,\row) rectangle (\total,\row+.63);
-  \node[anchor=east] at (0,\row+.315) {\label};
-  \node[anchor=west] at (\total,\row+.315) {\shown};
-}
-\end{tikzpicture}\par
-\scriptsize \textcolor{islandblue}{\rule{1ex}{1ex}} Illes \quad
-\textcolor{emtpurple}{\rule{1ex}{1ex}} Noves violacions de tensió}
-\medskip
-\key{La línia 110--112 destaca en N--1. Les línies 70--71 i 71--72 destaquen quan les combinem amb altres talls.}
-\end{frame}
-
-\begin{frame}{296 parelles revelen problemes nous}
-\two{\textbf{Quan els dos N--1 passen}
-\begin{points}
-\item 21\,321 parelles elegibles per a aquesta comparació estàtica.
-\item 296 fallen en l'avaluació directa: 70 amb illes, 3 sense convergència i 223 amb violacions noves de tensió.
-\item Les línies 70--71 i 71--72 juntes formen illes.
-\end{points}}{\textbf{Com llegim els impactes}
-\begin{points}
-\item Les línies 1--2 i 1--3 separen uns 54 MW de demanda quan cauen juntes.
-\item El màxim del cens és 110 MW per a 77--78 i 79--80.
-\item L'índex global arriba al 100\% en 12 elements. La fracció per companys ajuda a interpretar els empats.
-\end{points}}
-\end{frame}
-
-\begin{frame}{Per què el generador \texttt{65\_1} queda no resolt?}
-\begin{points}
-\item En desconnectar el generador del cas 202, el bus 65 conserva la designació de referència.
-\item El flux equilibrat convergeix amb una absorció d'uns 4\,523 MW i una injecció d'uns 1\,290 MVAr assignades al bus.
-\item Quan es munta el model EMT, al bus hi manca un dispositiu actiu per satisfer la injecció calculada. La inicialització rebutja el desequilibri.
-\item Classifiquem el cas com a \textbf{no resolt}. El seguiment natural seria inicialitzar amb el generador connectat i simular-ne la desconnexió com a esdeveniment.
+\item \(M\) compta els casos que inclouen l'element, \(F\) les fallades i \(U\) els casos no resolts.
+\item A N--2, cada element participa en 238 parelles. L'índex combinat hi afegeix el seu N--1.
+\item Exemple \code{L-23_25}, N--2. Amb 13 fallades i 21 casos no resolts, l'interval és \textbf{5,5\%--14,3\%} i la cobertura és \textbf{91,2\%}.
 \end{points}
 \end{frame}
 
-\begin{frame}{Què podem afirmar del model elèctric?}
+\begin{frame}{Quins elements encapçalen el rànquing?}
+\resultat{.58\paperheight}{ieee118_ree_vulnerability}
 \begin{points}
-\item El cas base ja té un mode creixent verificat, d'aproximadament \(+32{,}08\persec\).
-\item El despatx original exigeix que el generador de referència absorbeixi uns 4\,533 MW. El flux hi dona uns 1\,682 MVAr d'injecció, per sobre del límit de 366 MVAr del fitxer.
-\item El cas base també té una violació de tensió al bus 38. El RAW no informa cap límit tèrmic positiu entre les 186 branques del model.
-\item Quantificar el canvi modal que provoca cada tall requeriria emparellar els modes postcontingència amb els del cas base.
+\item Set línies i dos transformadors tenen un 100\% de fallades observades. \code{G-10} és el primer generador, amb un interval de 99,6\%--100\%.
+\item La part ratllada mostra què podria canviar si es resolen els casos pendents.
 \end{points}
-\key{La comparació amb el cas base ajuda a distingir els problemes preexistents dels que apareixen amb el tall.}
 \end{frame}
 
-\section{Rendiment}
-
-\begin{frame}{Com organitzem el treball amb PyCOMPSs?}
-\two{\textbf{Tasques distribuïdes}
+\begin{frame}{Freqüència de problemes i demanda separada}
+\begin{columns}[T,onlytextwidth]
+\begin{column}{.55\textwidth}
+\resultat{.55\paperheight}{ieee118_ree_frequency_impact}
+\end{column}
+\begin{column}{.41\textwidth}
 \begin{points}
-\item Cada tasca avalua una contingència i retorna el diagnòstic.
-\item Les tasques tenen costos diferents segons fins on arriben.
-\item Les de cada nivell es distribueixen entre els workers disponibles.
-\end{points}}{\textbf{Coordinació i represa}
-\begin{points}
-\item El mestre escriu per lots a SQLite.
-\item El cens estàtic llegeix les definicions i desa un resultat directe per cas.
-\item Una represa conserva els resultats desats i recupera les pendents.
-\end{points}}
-\key{La poda redueix la quantitat de feina. El paral·lelisme redueix el temps d'una càrrega fixa.}
+\item \code{L-110_112} té un \textbf{100\%} de fallades observades i un màxim de \textbf{46,2 MW} en N--2.
+\item \code{L-77_78} i \code{L-79_80} tenen un \textbf{5,4\%} cadascuna. Juntes separen \textbf{110 MW}.
+\end{points}
+\end{column}
+\end{columns}
+\key{Els MW separats mesuren demanda nominal exposada. La càrrega realment interrompuda dependria de com operés l'illa.}
 \end{frame}
 
-\begin{frame}{On es concentra el cost?}
+\section{Execució i escalabilitat}
+
+\begin{frame}{Com executem i reprenem la campanya?}
+\begin{points}
+\item PyCOMPSs distribueix els N--1, el cens estàtic i els candidats modals. Els 25.516 N--2 modals es reparteixen en \textbf{25 lots}.
+\item Cada tasca desa el resultat quan acaba. Si un job s'interromp, el següent aprofita els casos vàlids de la mateixa sèrie i reintenta els errors tècnics.
+\item La reparació i l'informe final consoliden la base SQLite, els CSV i els gràfics.
+\end{points}
+\key{Les sèries d'1, 2, 4, 8 i 16 nodes concorden en els 28.680 diagnòstics i en els espectres resolts dins de la tolerància.}
+\end{frame}
+
+\begin{frame}{Escalat fort amb una càrrega fixa}
+\resultat{.53\paperheight}{ieee118_balanced_strong_scaling}
+\centering
+\textbf{3,87×} d'acceleració a 16 nodes. De 13.499 s (3 h 45 min) a 3.491 s (58 min).\\[.3em]
+\small Inclou Floquet en N--1 i el cribratge estàtic complet en N--2.
+\end{frame}
+
+\begin{frame}{Escalat feble del cribratge estàtic}
+\resultat{.53\paperheight}{ieee118_balanced_weak_scaling}
+\centering
+\textbf{1.536 parelles per node}. L'etapa passa de 30,3 s a 37,7 s amb 16 nodes.\\[.3em]
+\small Eficiència d'escalat feble del 80,3\% a 16 nodes, per a aquesta etapa.
+\end{frame}
+
+\begin{frame}{Què ha costat completar tota la campanya?}
+\small
 \begin{center}
-\begin{tabular}{lr}
+\begin{tabular}{@{}rrr@{}}
 \toprule
-Mesura de rendiment & Temps\\
+Sèrie (nodes) & Suma de durades dels jobs & Hores-node \\
 \midrule
-Durada de Slurm en un node & 5 h 19 min\\
-Temps del mestre dedicat a desar resultats & 1,6 s\\
-Pilot de set casos, preparació de l'operador (mediana) & 121 s\\
-Mateix pilot, Arnoldi (mediana) & 9 s\\
-\bottomrule
-\end{tabular}
-\end{center}
-En el perfil del cas 1, avaluar els jacobians ocupa 117,4 dels 121,3 segons de construcció de l'operador. Les factoritzacions en prenen 3,8 s. Els temps de producció depenen del tipus de tall i de les etapes necessàries.
-\end{frame}
-
-\begin{frame}{Quin maquinari i quina concurrència fem servir?}
-\two{\textbf{MareNostrum 5 GPP, BSC}
-\begin{points}
-\item Node estàndard amb dos Intel Xeon Platinum 8480+, 56 nuclis físics per sòcol i 112 per node.
-\item Freqüència base nominal de 2,0 GHz i connexió InfiniBand NDR200.
-\end{points}}{\textbf{Benchmark de PyCOMPSs 3.4}
-\begin{points}
-\item 16 slots de worker per node i 4 unitats de còmput reservades per tasca.
-\item Un fil natiu per biblioteca numèrica. Fins a 4 tasques simultànies amb un node i 8 amb dos.
-\item Slurm comptabilitza 224 CPU lògiques amb un node i 448 amb dos.
-\end{points}}
-\end{frame}
-
-\begin{frame}{Com separem l'escalabilitat de la poda?}
-\begin{points}
-\item Fixem 32 N--1 que arriben al càlcul modal i executem la mateixa llista en totes les proves.
-\item Fem tres repeticions amb un node i tres amb dos nodes, amb assignacions de nodes disjuntes.
-\item Reservem 16 slots de CPU per node i quatre unitats de còmput per tasca. Cada execució té una BD i una memòria cau independents.
-\item Comparem la mediana i el rang del temps de processament i la durada de Slurm. També comprovem diagnòstics, exponents i node-hores.
-\end{points}
-\end{frame}
-
-\begin{frame}{Què guanyem amb dos nodes?}
-\begin{center}
-\begin{tikzpicture}[x=.62cm,y=.75cm]
-\fill[light] (0,1.1) rectangle (14,1.75);
-\fill[muted] (0,1.1) rectangle (14,1.75);
-\node[anchor=east] at (-.2,1.425) {1 node};
-\node[anchor=east,text=white,font=\bfseries] at (13.8,1.425) {1\,759 s};
-\fill[light] (0,0) rectangle (14,.65);
-\fill[accent] (0,0) rectangle (7.15,.65);
-\node[anchor=east] at (-.2,.325) {2 nodes};
-\node[anchor=east,text=white,font=\bfseries] at (6.95,.325) {899 s};
-\end{tikzpicture}
-\end{center}
-\two{\textbf{Processament}
-\begin{points}
-\item Acceleració 1,96× i eficiència del 97,9\%.
-\item Rang d'1\,758--1\,763 s i 897--915 s.
-\end{points}}{\textbf{Cost i acord}
-\begin{points}
-\item Durada Slurm de 1\,798 a 944 s (\(1{,}90\times\)). De 0,499 a 0,524 node-hores (\(+5\%\)).
-\item Diagnòstics idèntics. Diferència màxima d'exponent \(3{,}0\times10^{-10}\persec\).
-\end{points}}
-\end{frame}
-
-\section{Reproducció i tancament}
-
-\begin{frame}{Quant tarda el pipeline complet?}
-\begin{center}
-\begin{tabular}{@{}lrrrr@{}}
-\toprule
-Xarxa & Nodes & Job (s) & Processament (s) & Cens (s)\\
-\midrule
-IEEE 9 & 1 & 327 & 252 & 2,6\\
-IEEE 118 & 2 & 8\,962 & 6\,400 & 2\,318\\
+1  & 1.614.204 s (448 h 23 min) & 448 \\
+2  &   692.759 s (192 h 26 min) & 385 \\
+4  &   391.960 s (108 h 53 min) & 435 \\
+8  &   293.640 s (81 h 34 min) & 652 \\
+16 &   188.528 s (52 h 22 min) & 682 \\
 \bottomrule
 \end{tabular}
 \end{center}
 \begin{points}
-\item IEEE 9: 78 casos enumerats i 28 N--2 simulats. IEEE 118: 28\,680 casos de cens i cap N--2 modal en la passada de producció.
-\item El temps del job inclou l'arrencada i el tancament. L'espera de cua es compta a part.
-\item La comparació d'acceleració fa servir el mateix lot del 118 i es presenta per separat.
+\item Inclou Floquet N--2, les represes i els intents interromputs. Els jobs solapats es compten per separat.
+\item Aquests valors descriuen el cost de la campanya. El guany d'escalabilitat es mesura amb l'experiment controlat.
 \end{points}
 \end{frame}
 
-\begin{frame}{Com ho podem reproduir?}
+\section{Conclusions}
+
+\begin{frame}{Què ens enduem de l'IEEE 118 REE?}
+\begin{enumerate}
+\item Els N--1 i els N--2 responen preguntes diferents. Les parelles poden canviar el diagnòstic dels components.
+\item La freqüència de fallada, la conseqüència i la cobertura són tres dades que ajuden a llegir el rànquing.
+\item El paral·lelisme permet repetir tot el catàleg amb diagnòstics consistents. El refinament numèric continua sent rellevant per a casos propers al llindar.
+\end{enumerate}
+\key{La campanya i els informes estan tancats. Queden la revisió dels coautors i el suplement de reproducció.}
+\end{frame}
+
+\appendix
+\section{Reserva}
+
+\begin{frame}{Reserva · Desglossament dels diagnòstics}
+\small
+\begin{center}
+\begin{tabular}{@{}lrr@{}}
+\toprule
+Motiu & N--1 & N--2 \\
+\midrule
+Illes & 9 & 2.180 \\
+Flux no convergent & 1 & 252 \\
+Límit de tensió & 1 & 265 \\
+Mode creixent a 600 passos & 0 & 1 \\
+Passa & 207 & 20.944 \\
+Tancament periòdic insuficient & 20 & 4.571 \\
+Referència sense generació activa & 1 & 228 \\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{frame}
+
+\begin{frame}{Reserva · Què verifiquen els llindars?}
 \begin{points}
-\item En local, \code{./local_exec.sh --n2-conditioned} crea el catàleg, la BD i els informes del 9, i executa el cens i el rànquing.
-\item A MareNostrum, \code{./pycompss_mn.sh} utilitza el mateix pipeline. La passada del 118 fixa el RAW original, la BD i la destinació del cens.
-\item Podem reprendre casos pendents o calcular un ID existent amb \code{--ids}. El mestre desa resultats per transaccions.
-\item El report Markdown, els CSV, els SVG i els recomptes del cens es poden consultar sota \code{outputs/}.
+\item \textbf{Flux.} Newton--Raphson amb tolerància de \(10^{-8}\) p.u. i un màxim de 40 iteracions. Banda de tensió entre 0,90 i 1,10 p.u.
+\item \textbf{Tancament.} Diferència normalitzada entre el primer estat i l'últim d'un període, com a màxim \(10^{-4}\).
+\item \textbf{Espectre.} Retenim els sis exponents amb part real més alta i demanem residus relatius com a màxim de \(10^{-8}\).
+\item \textbf{Interpretació.} El residu comprova la diagonalització discreta. La qualitat de l'òrbita, el pas temporal i els jacobians requereixen comprovacions pròpies.
 \end{points}
 \end{frame}
 
-\begin{frame}{Conclusions i abast}
-\two{\textbf{Què sabem del 118}
+\begin{frame}{Reserva · Com comptem el temps i els recursos?}
 \begin{points}
-\item El cens complet troba 296 parelles problemàtiques amb els dos N--1 favorables.
-\item Els 766 N--2 auditats tenen creixement modal verificat.
-\item El lot fix de 32 casos dona \(1{,}96\times\) en temps de processament amb dos nodes.
-\end{points}}{\textbf{Què queda per estudiar}
-\begin{points}
-\item Contrast modal en altres punts de treball, incloent-hi casos base estables.
-\item Resposta transitòria del cas 65 i comparació HPC a igual concurrència.
-\item Optimització de l'avaluació dels jacobians i contrast CPU/GPU.
-\end{points}}
+\item A GPP, cada node estàndard té 112 cores físics. El benchmark controlat utilitza 64 slots de worker per node, quatre per tasca i un fil natiu per solver.
+\item El temps del job inclou arrencada i tancament. L'espera de la cua queda fora.
+\item En la campanya completa, un esgotament de memòria pot requerir baixar la concurrència i reprendre únicament els casos que falten.
+\item Els artefactes finals inclouen una base de dades amb els 28.680 escenaris, els índexs per element i la comparació de les cinc sèries.
+\end{points}
 \end{frame}
 
 \end{document}

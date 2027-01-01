@@ -40,10 +40,15 @@
 *.slo
 *.sls
 *.svg
+!/figures/ieee118_ree_vulnerability.svg
+!/figures/ieee118_ree_frequency_impact.svg
+!/figures/ieee118_ree_topology.svg
 !/figures/conditioned_workflow.svg
 !/figures/ieee118_screening.svg
 !/figures/ieee118_static_interactions.svg
 !/figures/ieee118_frequency_impact.svg
+!/figures/ieee118_balanced_strong_scaling.svg
+!/figures/ieee118_balanced_weak_scaling.svg
 *.xdy
 # Editor backup files
 *~

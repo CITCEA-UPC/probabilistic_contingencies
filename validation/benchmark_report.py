@@ -100,14 +100,7 @@ def parse_ids(value):
     return ids
 
 
-def summarize_manifest(manifest):
-    root = manifest.parent
-    ids = parse_ids((root / 'ids.txt').read_text())
-    with manifest.open(newline='') as source:
-        entries = list(csv.DictReader(source, delimiter='\t'))
-    jobs = [entry['job_id'] for entry in entries]
-    if not jobs or any(not job.isdecimal() for job in jobs) or len(set(jobs)) != len(jobs):
-        raise ValueError('Manifest must contain unique Slurm job IDs')
+def slurm_accounting(jobs):
     result = subprocess.run(
         ['sacct', '-nXP', '-j', ','.join(jobs), '-o', 'JobID,State,ElapsedRaw,NNodes,ExitCode'],
         check=True, capture_output=True, text=True,
@@ -116,6 +109,18 @@ def summarize_manifest(manifest):
     for line in result.stdout.splitlines():
         job, state, elapsed, nodes, exit_code = line.split('|')
         accounting[job] = (state, int(elapsed or 0), int(nodes or 0), exit_code)
+    return accounting
+
+
+def summarize_manifest(manifest):
+    root = manifest.parent
+    ids = parse_ids((root / 'ids.txt').read_text())
+    with manifest.open(newline='') as source:
+        entries = list(csv.DictReader(source, delimiter='\t'))
+    jobs = [entry['job_id'] for entry in entries]
+    if not jobs or any(not job.isdecimal() for job in jobs) or len(set(jobs)) != len(jobs):
+        raise ValueError('Manifest must contain unique Slurm job IDs')
+    accounting = slurm_accounting(jobs)
 
     runs = []
     reference = None
